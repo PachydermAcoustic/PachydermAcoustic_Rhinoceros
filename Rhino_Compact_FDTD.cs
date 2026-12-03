@@ -26,6 +26,17 @@ namespace Pachyderm_Acoustic
                     if (Mic.X.Length > 0) Rhino.RhinoDoc.ActiveDoc.Objects.AddPoint(Utilities.RCPachTools.HarePointToModel(RDD_Location(Mic.X[0], Mic.Y[0], Mic.Z[0])));
                 }
 
+                internal void ResetFreefieldRun(Signal_Driver_Compact signal, Microphone_Compact microphone, double durationMs)
+                {
+                    signal.SetFreefieldPowerReference(fmax, dx, dy, dz, dt, Rm.Sound_speed(0), Rm.Rho_C(0));
+                    signal.Connect_Grid_Freefield(PFrame, Bounds, dx, dy, dz, durationMs, dt, no_of_Layers);
+                    microphone.Connect_Grid_UniqueOnly_Freefield(PFrame, Bounds, dx, durationMs, dt, no_of_Layers);
+                    reset(SD.frequency, Signal_Driver_Compact.Signal_Type.Dirac_Pulse);
+                    SD = signal;
+                    Mic = microphone;
+                    tmax = durationMs;
+                }
+
                 public System.Threading.Semaphore Sem_custom_mesh = new System.Threading.Semaphore(1, 1);
                 public Rhino.Geometry.Mesh m_templateC;
                 public System.Collections.Generic.List<Node> m_referenceC;

@@ -27,6 +27,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Text;
+using FvmModel = Pachyderm_Acoustic.Numeric.TimeDomain.Acoustic_Compact_FDTD_RC;
+using FvmGridType = Pachyderm_Acoustic.Numeric.TimeDomain.Acoustic_Compact_FDTD.GridType;
+using FvmMicrophone = Pachyderm_Acoustic.Numeric.TimeDomain.Microphone_Compact;
+using FvmSignal = Pachyderm_Acoustic.Numeric.TimeDomain.Signal_Driver_Compact;
 using System.Threading.Tasks;
 
 namespace Pachyderm_Acoustic
@@ -63,6 +68,10 @@ namespace Pachyderm_Acoustic
             private Eto.Forms.Button Export_Signal;
             private ScottPlot.Eto.EtoPlot Frequency_View;
             private ScottPlot.Eto.EtoPlot TransientView;
+            private readonly DropDown ResponseBand = new DropDown { Enabled = false };
+            private readonly CheckBox LockUserScale = new CheckBox { Text = "Lock User Scale", Checked = false, Enabled = false };
+            private readonly double[] responseCenters = AcousticalMath.ThirdOctaveCenters();
+            private static readonly double thirdOctaveEdge = Math.Pow(2, 1.0 / 6);
             private Eto.Forms.ListBox EigenFrequencies;
             internal Eto.Forms.TextBox Folder_Status;
             private Eto.Forms.Button SetFolder;
@@ -131,7 +140,7 @@ namespace Pachyderm_Acoustic
                 this.CO_TIME = new Eto.Forms.NumericStepper();
                 this.CalculateSim = new Eto.Forms.Button();
                 this.Eigen_Extent = new Eto.Forms.ComboBox();
-                this.EigenFrequencies = new Eto.Forms.ListBox();
+                this.EigenFrequencies = new Eto.Forms.ListBox { Height = 180 };
                 this.Receiver_Choice = new Eto.Forms.ComboBox();
                 this.EigenPML = new Eto.Forms.CheckBox();
                 this.VisTab = new Eto.Forms.TabPage();
@@ -225,6 +234,12 @@ namespace Pachyderm_Acoustic
                 this.Export_Signal.Click += this.Export_Signal_Click;
                 DLE4.AddRow(label20, null, Receiver_Choice, Export_Signal);
 
+                ResponseBand.Items.Add("Broadband");
+                ResponseBand.SelectedIndex = 0;
+                ResponseBand.SelectedIndexChanged += Update_Graph;
+                LockUserScale.CheckedChanged += Update_Graph;
+                DLE4.AddRow(new Label { Text = "Third-Octave Filter" }, ResponseBand, LockUserScale);
+
                 // 
                 // Frequency_View
                 // 
@@ -265,7 +280,7 @@ namespace Pachyderm_Acoustic
                 EigenLayout.AddRow(DLE7);
                 EigenLayout.AddRow(BandLossResults);
 
-                EigenTab.Content = EigenLayout;
+                EigenTab.Content = new Scrollable { Border = BorderType.None, Content = EigenLayout };
 
                 ////Scattering Tab
                 this.TabsPrime.Pages.Add(this.ScatTab);
@@ -515,11 +530,11 @@ namespace Pachyderm_Acoustic
 
                 Label label8 = new Label();
                 label8.Text = "Source Signal:";
-                this.SourceSelect.Items.Add("Sine Wave");
-                this.SourceSelect.Items.Add("Dirac Pulse");
-                this.SourceSelect.Items.Add("Sine Pulse");
-                this.SourceSelect.Items.Add("Pseudo Random Noise");
-                this.SourceSelect.Items.Add("Noise Spectrum");
+                this.SourceSelect.Items.Add("Sine Wave", nameof(FvmSignal.Signal_Type.Sine_Tone));
+                this.SourceSelect.Items.Add("Band-Limited Impulse", nameof(FvmSignal.Signal_Type.Dirac_Pulse));
+                this.SourceSelect.Items.Add("Sine Pulse", nameof(FvmSignal.Signal_Type.Sine_Pulse));
+                this.SourceSelect.Items.Add("Pseudo Random Noise", nameof(FvmSignal.Signal_Type.SteadyState_Noise));
+                this.SourceSelect.Items.Add("Noise Spectrum", nameof(FvmSignal.Signal_Type.Spectrum));
                 SourceSelect.SelectedIndex = 0;
                 Label label17 = new Label();
                 label17.BackgroundColor = Eto.Drawing.Colors.Red;
@@ -537,7 +552,8 @@ namespace Pachyderm_Acoustic
                 Label label1 = new Label();
                 label1.Text = "Frequency Max";
                 this.Freq_Max.MaxValue = 10000000;
-                this.Freq_Max.MinValue = 100;
+                this.Freq_Max.MinValue = Math.Floor(62.5 * Utilities.Numerics.rt2);
+                this.Freq_Max.MaximumDecimalPlaces = 3;
                 this.Freq_Max.Value = 250;
                 Ctrls.AddRow(label1, null, Freq_Max);
                 vislyt.AddRow(Ctrls);
@@ -606,9 +622,7 @@ namespace Pachyderm_Acoustic
                 {
                     if (Running) Loop_Click(null, EventArgs.Empty);
                     await playbackTask;
-                    if (!movie.IsRecording &&
-                        (FDTD == null || M == null || !ReferenceEquals(M[0], FDTD.m_templateX)) &&
-                        !await PrepareVisualizationAsync(false)) return;
+                    if (!movie.IsRecording && (!VisualizationPrepared || FDTD.SD.frequency != Frequency_Selection.Value || SourceSelect.SelectedKey != visualizationSignalType.ToString()) && !await PrepareVisualizationAsync(false)) return;
                     frameRate.Enabled = false;
                     try
                     {
@@ -618,8 +632,8 @@ namespace Pachyderm_Acoustic
                             await Eto.Forms.Application.Instance.InvokeAsync(() =>
                             {
                                 if (FDTD.n > 0) FDTD.reset(FDTD.SD.frequency, visualizationSignalType);
-                                P.Enabled = true;
                                 Time_Preview.Text = "0";
+                                Show_Field();
                                 StartContinuous();
                             });
                         }
@@ -670,6 +684,8 @@ namespace Pachyderm_Acoustic
                 Eigen_Extent.Dispose();
                 CalculateSim.Dispose();
                 Receiver_Choice.Dispose();
+                ResponseBand.Dispose();
+                LockUserScale.Dispose();
                 CO_TIME.Dispose();
                 Export_Signal.Dispose();
                 Frequency_View.Dispose();
@@ -735,6 +751,9 @@ namespace Pachyderm_Acoustic
             HemisphereConduit SP;
             Rhino.Geometry.Mesh[][] M;
             private Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type visualizationSignalType;
+            private (string Room, double MaxFrequency, bool Pml, double Temperature, double Humidity,
+            double Pressure, int AttenuationMethod, bool EdgeCorrection)? freefieldGridSettings;
+            private bool VisualizationPrepared => FDTD != null && M != null && ReferenceEquals(M[0], FDTD.m_templateX);
             List<List<double>> Pressure;
             CellConduit c = CellConduit.Instance;
 
@@ -754,50 +773,51 @@ namespace Pachyderm_Acoustic
 
             private async Task<bool> PrepareVisualizationAsync(bool startPlayback)
             {
-                if (!Preview.Enabled) return false;
+                if (!Preview.Enabled || !CalculateSim.Enabled || movie.IsRecording) return false;
                 Preview.Enabled = false;
                 try
                 {
-                    Polygon_Scene Rm = RCPachTools.Get_Poly_Scene(Medium.RelHumidity, false, Medium.Temp_Celsius, Medium.StaticPressure_hPa, Medium.Atten_Method.SelectedIndex, Medium.Edge_Frequency);
-                    if (Rm == null || !Rm.Complete) return false;
-
-                    if (P == null) P = new WaveConduit(viscolor.scale, new double[2] { viscolor.Min, viscolor.Max });
-                    Hare.Geometry.Point[] Src = RCPachTools.GetSource();
-                    Hare.Geometry.Point[] Rec = RCPachTools.GetReceivers().ToArray();
-                    if (Src.Length < 1 || Rm == null) Rhino.RhinoApp.WriteLine("Model geometry not specified... Exiting calculation...");
-
-                    Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type s_type = Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Dirac_Pulse;
-
-                    switch (SourceSelect.SelectedKey)
+                    Source[] sources = RCPachTools.GetSource(0);
+                    if (sources == null || sources.Length == 0)
                     {
-                        case "Dirac Pulse":
-                            s_type = Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Dirac_Pulse;
-                            break;
-                        case "Sine Wave":
-                            s_type = Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Sine_Tone;
-                            break;
-                        case "Sine Pulse":
-                            s_type = Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Sine_Pulse;
-                            break;
-                        case "Noise Spectrum":
-                            s_type = Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Spectrum;
-                            break;
+                        Rhino.RhinoApp.WriteLine("No source specified. Exiting calculation.");
+                        return false;
                     }
 
-                    Numeric.TimeDomain.Signal_Driver_Compact SD = new Numeric.TimeDomain.Signal_Driver_Compact(s_type, (double)Frequency_Selection.Value, 1, RCPachTools.GetSource(0));
-                    Numeric.TimeDomain.Microphone_Compact Mic = new Numeric.TimeDomain.Microphone_Compact(Rec);
+                    Hare.Geometry.Point[] Rec = RCPachTools.GetReceivers().ToArray();
 
-                    if (!await FitSceneMaterialsAsync(Rm, (double)Freq_Max.Value)) return false;
+                    if (!Enum.TryParse(SourceSelect.SelectedKey, out FvmSignal.Signal_Type s_type))
+                        s_type = FvmSignal.Signal_Type.Dirac_Pulse;
 
-                    FDTD = new Numeric.TimeDomain.Acoustic_Compact_FDTD_RC(Rm, ref SD, ref Mic, (double)Freq_Max.Value, 3000, GroundPlane.Checked.Value ? Numeric.TimeDomain.Acoustic_Compact_FDTD.GridType.Terrain : Numeric.TimeDomain.Acoustic_Compact_FDTD.GridType.Freefield, null, 0, 0, 0, VisualPML.Checked.Value);
+                    FvmSignal signal = new FvmSignal(s_type, Frequency_Selection.Value, 1, sources, calibrateFreefieldPower: true);
+                    FvmMicrophone microphone = new FvmMicrophone(Rec);
+                    FvmGridType gridType = GroundPlane.Checked == true ? FvmGridType.Terrain : FvmGridType.Freefield;
+                    double maxFrequency = Freq_Max.Value;
+                    // Keep the exact grid limit when the stepper displays a rounded eigen limit.
+                    if (eigenResultMaxFrequency is double resultLimit &&
+                        maxFrequency == Math.Round(resultLimit, Freq_Max.MaximumDecimalPlaces))
+                        maxFrequency = resultLimit;
+
+                    if (s_type == FvmSignal.Signal_Type.Sine_Tone && signal.frequency > maxFrequency)
+                    {
+                        Rhino.RhinoApp.WriteLine("Sine frequency must be at or below the FVM frequency maximum.");
+                        return false;
+                    }
+
+                    if (!await PrepareFvmGridAsync(signal, microphone, maxFrequency, 3000, gridType, VisualPML.Checked == true))
+                        return false;
+
+                    if (P == null)
+                    {
+                        P = new WaveConduit(viscolor.scale, new double[] { viscolor.Min, viscolor.Max });
+                        this.Load += Toggle_Conduits_On;
+                        this.UnLoad += Toggle_Conduits_Off;
+                    }
+                    Time_Preview.Text = "0";
                     M = new Rhino.Geometry.Mesh[3][] { FDTD.m_templateX, FDTD.m_templateY, FDTD.m_templateZ };
                     visualizationSignalType = s_type;
 
                     P.SetColorScale(viscolor.Scale, new double[] { viscolor.Min, viscolor.Max });
-                    P.Enabled = true;
-
-                    this.Load += Toggle_Conduits_On;
-                    this.UnLoad += Toggle_Conduits_Off;
 
                     if (AxisSelect.SelectedIndex == 0) Pos_Select.MaxValue = FDTD.xDim - 1;
                     else if (AxisSelect.SelectedIndex == 1) Pos_Select.MaxValue = FDTD.yDim - 1;
@@ -809,7 +829,8 @@ namespace Pachyderm_Acoustic
                         AddPlane_Click(new object(), new EventArgs());
                     }
 
-                    if (startPlayback) Loop_Click(new object(), new EventArgs());
+                    Show_Field();
+                    if (startPlayback) StartContinuous();
 
                     return true;
                 }
@@ -848,7 +869,8 @@ namespace Pachyderm_Acoustic
 
             private void Forw_Click(object sender, EventArgs e)
             {
-                Forw_proc();
+                if (VisualizationPrepared && !Running && playbackTask.IsCompleted)
+                    Forw_proc();
             }
 
             private void Show_Field()
@@ -947,7 +969,8 @@ namespace Pachyderm_Acoustic
             {
                 if (PlayContinuous.Text == "Play Continuous")
                 {
-                    StartContinuous();
+                    if (VisualizationPrepared && Preview.Enabled && CalculateSim.Enabled && playbackTask.IsCompleted)
+                        StartContinuous();
                 }
                 else
                 {
@@ -1045,6 +1068,9 @@ namespace Pachyderm_Acoustic
             #region Simulation
             double samplefrequency;
             EigenConduit Eigen_View;
+            private double eigenSampleRate;
+            private double? eigenResultMaxFrequency;
+            private bool eigenResultPml;
 
             private async void CalculateSim_Click(object sender, EventArgs e)
             {
@@ -1055,20 +1081,9 @@ namespace Pachyderm_Acoustic
                     return;
                 }
 
-                Eigen_View = new EigenConduit();
-                EigenFrequencies.Items.Clear();
-                Chosenfreq = 0;
+                if (!CalculateSim.Enabled || !Preview.Enabled || movie.IsRecording) return;
 
-                Polygon_Scene Rm = RCPachTools.Get_Poly_Scene(Medium.RelHumidity, false, Medium.Temp_Celsius, Medium.StaticPressure_hPa, Medium.Atten_Method.SelectedIndex, Medium.Edge_Frequency);
-
-                if (Rm == null || !Rm.Complete)
-                {
-                    MessageBox.Show("The room model is not complete or could not be loaded.\nPlease verify your model geometry.",
-                        "Invalid Room Model", MessageBoxButtons.OK);
-                    return;
-                }
-
-                Hare.Geometry.Point[] Src = RCPachTools.GetSource();
+                Source[] Src = RCPachTools.GetSource(0);
 
                 List<Hare.Geometry.Point> Rec = RCPachTools.GetReceivers();
                 if (Src == null || Src.Length < 1 || Rec == null || Rec.Count < 1)
@@ -1087,27 +1102,42 @@ namespace Pachyderm_Acoustic
                 }
 
                 double f = 62.5 * Math.Pow(2, Eigen_Extent.SelectedIndex);
+                double maxFrequency = f * Utilities.Numerics.rt2;
+                bool pml = EigenPML.Checked == true;
+                FvmSignal signal = new FvmSignal(FvmSignal.Signal_Type.Sinc_Function, f, 1, Src, calibrateFreefieldPower: true);
+                FvmMicrophone microphone = new FvmMicrophone(Rec.ToArray());
 
-                Numeric.TimeDomain.Signal_Driver_Compact SD = new Numeric.TimeDomain.Signal_Driver_Compact(Numeric.TimeDomain.Signal_Driver_Compact.Signal_Type.Sinc_Function, f, 1, RCPachTools.GetSource(0));
-                Numeric.TimeDomain.Microphone_Compact Mic = new Numeric.TimeDomain.Microphone_Compact(Rec.ToArray());
-                double fs = 62.5 * Utilities.Numerics.rt2 * Math.Pow(2, Eigen_Extent.SelectedIndex);
-                // Reuse the same fit gate as scattering and insertion-loss simulations.
-                if (!await FitSceneMaterialsAsync(Rm, fs)) return;
-                // --- end IIR fit gate ---                //int fitOrder = 0;
-                //double fitMaxFreq = fs / 2.0;
-                //PrecomputeMaterialIIRFits(Rm, fs, fitMaxFreq, fitOrder);
+                CalculateSim.Enabled = false;
+                try
+                {
+                    if (!await PrepareFvmGridAsync(signal, microphone, maxFrequency, CO_TIME.Value, FvmGridType.Freefield, pml))
+                        return;
 
-                FDTD = new Numeric.TimeDomain.Acoustic_Compact_FDTD_RC(Rm, ref SD, ref Mic, fs, (double)CO_TIME.Value, Numeric.TimeDomain.Acoustic_Compact_FDTD.GridType.Freefield, null, 0, 0, 0, EigenPML.Checked.Value);
-                FDTD.RuntoCompletion();
+                    M = null;
+                    if (P != null) P.Enabled = false;
+                    FDTD.RuntoCompletion();
 
-                Mic.reset();
-                double[][] recordings = Mic.Recordings()[0];
-                for (int i = 0; i < recordings.Length; i++) recordings[i] = Pach_SP.FIR_AirAttenuation(recordings[i], (int)FDTD.SampleFrequency, 20.0, 50.0, 101.325, 0);
-                SetSims(Rec.ToArray(), recordings, FDTD.SampleFrequency);
+                    microphone.reset();
+                    double[][] recordings = microphone.Recordings()[0];
+                    for (int i = 0; i < recordings.Length; i++)
+                        recordings[i] = Pach_SP.FIR_AirAttenuation(recordings[i], (int)FDTD.SampleFrequency, 20.0, 50.0, 101.325, 0);
+
+                    SetSims(Rec.ToArray(), recordings, FDTD.SampleFrequency, maxFrequency, pml);
+                }
+                finally
+                {
+                    CalculateSim.Enabled = true;
+                }
             }
 
             /// <summary>Display completed receiver pressure recordings on the Rhino UI thread.</summary>
             public void SetSims(Hare.Geometry.Point[] receivers, double[][] recordings, double sampleRate)
+            {
+                SetSims(receivers, recordings, sampleRate, null, false);
+            }
+
+            private void SetSims(Hare.Geometry.Point[] receivers, double[][] recordings, double sampleRate,
+                double? maxFrequency, bool pml)
             {
                 if (sampleRate <= 0 || double.IsNaN(sampleRate) || double.IsInfinity(sampleRate))
                     throw new ArgumentOutOfRangeException(nameof(sampleRate));
@@ -1117,13 +1147,30 @@ namespace Pachyderm_Acoustic
 
                 Receiver_Choice.Items.Clear();
                 result_signals = recordings;
-                samplefrequency = sampleRate;
+                eigenSampleRate = sampleRate;
+                eigenResultMaxFrequency = maxFrequency;
+                eigenResultPml = pml;
+                Chosenfreq = 0;
                 EigenFrequencies.Items.Clear();
                 Find_EigenFrequencies(receivers.ToList());
+
+                int previousBand = ResponseBand.SelectedIndex;
+                ResponseBand.Items.Clear();
+                ResponseBand.Items.Add("Broadband");
+                foreach (double center in responseCenters)
+                {
+                    if (center > (maxFrequency ?? double.PositiveInfinity) || center * thirdOctaveEdge >= Math.Round(sampleRate) / 2)
+                        break;
+                    ResponseBand.Items.Add($"{center:g} Hz");
+                }
+                ResponseBand.SelectedIndex = previousBand >= 0 && previousBand < ResponseBand.Items.Count ? previousBand : 0;
+
                 Time = new double[result_signals[0].Length];
-                for (int i = 0; i < Time.Length; i++) Time[i] = (double)i / samplefrequency;
+                for (int i = 0; i < Time.Length; i++) Time[i] = (double)i / eigenSampleRate;
                 for (int i = 0; i < result_signals.Length; i++) Receiver_Choice.Items.Add(i.ToString());
                 Receiver_Choice.SelectedIndex = 0;
+                ResponseBand.Enabled = ResponseBand.Items.Count > 1;
+                LockUserScale.Enabled = true;
             }
 
             private void Find_EigenFrequencies(List<Hare.Geometry.Point> Rec)
@@ -1142,7 +1189,7 @@ namespace Pachyderm_Acoustic
                         mag[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Magnitude);
                         real[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Real);
                         imag[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Imaginary);
-                        freq[i] = ((double)i / fdom.Length * samplefrequency);
+                        freq[i] = ((double)i / fdom.Length * eigenSampleRate);
                     }
 
                     PopulateEigenFrequencies(Rec[c], mag, freq, "Magnitude");
@@ -1172,11 +1219,17 @@ namespace Pachyderm_Acoustic
 
             private void Update_Graph(object sender, EventArgs e)
             {
-                Eigen_Record = new SortedDictionary<string, List<Point>>();
+                int receiver = Receiver_Choice.SelectedIndex;
+                if (result_signals == null || receiver < 0 || receiver >= result_signals.Length) return;
+
+                int band = ResponseBand.SelectedIndex - 1;
+                double[] response = result_signals[receiver];
+                if (band >= 0)
+                    response = Pach_SP.FIR_Third_Bandpass(response, band, (int)Math.Round(eigenSampleRate), 0);
+
                 double max = double.NegativeInfinity;
                 double min = double.PositiveInfinity;
-                if (Receiver_Choice.SelectedIndex < 0) return;
-                double[] SPL = Utilities.AcousticalMath.SPL_Pressure_Signal(result_signals[Receiver_Choice.SelectedIndex]);
+                double[] SPL = Utilities.AcousticalMath.SPL_Pressure_Signal(response);
                 for (int i = 0; i < SPL.Length; i++)
                 {
                     min = Math.Min(min, SPL[i]);
@@ -1184,13 +1237,15 @@ namespace Pachyderm_Acoustic
                 }
 
                 TransientView.Plot.Clear();
-                TransientView.Plot.Add.Signal(Utilities.AcousticalMath.SPL_Pressure_Signal(result_signals[Receiver_Choice.SelectedIndex]), Time[1] - Time[0], ScottPlot.Colors.Blue);
-                TransientView.Plot.Axes.AutoScale();
-                TransientView.Plot.Axes.SetLimitsX(Time[0], Time[Time.Length - 1]);
-                TransientView.Plot.Axes.SetLimitsY(Math.Max(min, -100), max * 1.2);
+                TransientView.Plot.Add.Signal(SPL, Time[1] - Time[0], ScottPlot.Colors.Blue);
+                if (LockUserScale.Checked != true || !TransientView.Plot.Axes.LimitsHaveBeenSet)
+                {
+                    double bottom = Math.Max(min, -100);
+                    TransientView.Plot.Axes.SetLimits(Time[0], Time[Time.Length - 1], bottom, Math.Max(bottom + 1, max * 1.2));
+                }
                 TransientView.Invalidate();
 
-                System.Numerics.Complex[] fdom = Audio.Pach_SP.FFT_General(result_signals[Receiver_Choice.SelectedIndex], 0);
+                System.Numerics.Complex[] fdom = Audio.Pach_SP.FFT_General(response, 0);
                 double[] mag = new double[fdom.Length];
                 double[] real = new double[fdom.Length];
                 double[] imag = new double[fdom.Length];
@@ -1200,13 +1255,17 @@ namespace Pachyderm_Acoustic
                     mag[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Magnitude);
                     real[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Real);
                     imag[i] = Utilities.AcousticalMath.SPL_Pressure(fdom[i].Imaginary);
-                    freq[i] = ((double)i / fdom.Length * samplefrequency);
+                    freq[i] = ((double)i / fdom.Length * eigenSampleRate);
                 }
 
-                for (int i = 0; i < mag.Length / 10; i++)
+                double right = freq[freq.Length / 2 - 1] / 5;
+                if (band >= 0) right = Math.Max(right, responseCenters[band] * thirdOctaveEdge);
+                int visibleBins = band < 0 ? mag.Length / 10 :
+                    Math.Min(freq.Length / 2, (int)Math.Ceiling(right * fdom.Length / eigenSampleRate));
+                for (int i = 0; i < visibleBins; i++)
                 {
                     max = Math.Max(max, mag[i]);
-                    min = Math.Max(0, Math.Min(min, Math.Min(mag[i], real[i])));
+                    min = Math.Max(band >= 0 ? -100 : 0, Math.Min(min, Math.Min(mag[i], real[i])));
                 }
 
                 Frequency_View.Plot.Clear();
@@ -1227,11 +1286,10 @@ namespace Pachyderm_Acoustic
                 Frequency_View.Plot.PlottableList.Add(Smag);
                 Frequency_View.Plot.PlottableList.Add(Sreal);
                 Frequency_View.Plot.PlottableList.Add(Simag);
-                Frequency_View.Plot.Axes.AutoScale();
-                Frequency_View.Plot.Axes.SetLimits(0, freq[freq.Length / 2 - 1] / 5, min, max * 1.2);
-                Frequency_View.Invalidate();
-
                 Frequency_View.Plot.Add.VerticalLine(Chosenfreq, 3, ScottPlot.Colors.Black);
+                if (LockUserScale.Checked != true || !Frequency_View.Plot.Axes.LimitsHaveBeenSet)
+                    Frequency_View.Plot.Axes.SetLimits(0, right > 0 ? right : eigenSampleRate / 2, min, Math.Max(min + 1, max * 1.2));
+                Frequency_View.Invalidate();
             }
 
             public void PopulateEigenFrequencies(Hare.Geometry.Point rec, double[] mag, double[] freq, string functiontype)
@@ -1318,7 +1376,7 @@ namespace Pachyderm_Acoustic
 
                 if (SaveWave.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok)
                 {
-                    Audio.Pach_SP.Wave.Write(RR, (int)samplefrequency, SaveWave.FileName, 24);
+                    Audio.Pach_SP.Wave.Write(RR, (int)eigenSampleRate, SaveWave.FileName, 24);
                 }
             }
 
@@ -1326,17 +1384,22 @@ namespace Pachyderm_Acoustic
 
             private void EigenFrequencies_SelectedIndexChanged(object sender, EventArgs e)
             {
-                if (EigenFrequencies.Items.Count < 1) return;
-                string s = EigenFrequencies.Items[EigenFrequencies.SelectedIndex].ToString();
+                int index = EigenFrequencies.SelectedIndex;
+                if (index < 0 || index >= EigenFrequencies.Items.Count) return;
+                string s = EigenFrequencies.Items[index].ToString();
                 Chosenfreq = double.Parse(s.Split(" "[0])[0]);
                 Update_Graph(sender, e);
 
                 List<Point> pts;
-                if (Eigen_Record.TryGetValue(s, out pts)) Eigen_View.Populate(pts);
+                if (Eigen_Record.TryGetValue(s, out pts))
+                {
+                    if (Eigen_View == null) Eigen_View = new EigenConduit();
+                    Eigen_View.Populate(pts);
+                }
 
                 Frequency_Selection.Value = Chosenfreq;
-                Freq_Max.Value = 62.5 * Utilities.Numerics.rt2 * Math.Pow(2, Eigen_Extent.SelectedIndex);
-                VisualPML.Checked = EigenPML.Checked;
+                Freq_Max.Value = eigenResultMaxFrequency ?? 62.5 * Utilities.Numerics.rt2 * Math.Pow(2, Eigen_Extent.SelectedIndex);
+                VisualPML.Checked = eigenResultMaxFrequency.HasValue ? eigenResultPml : EigenPML.Checked;
             }
             #endregion
 
@@ -2479,6 +2542,67 @@ namespace Pachyderm_Acoustic
             }
 
             #region Helpers
+
+            private async Task<bool> PrepareFvmGridAsync(FvmSignal signal, FvmMicrophone microphone, double maxFrequency, double durationMs, FvmGridType gridType, bool pml)
+            {
+                Rhino.RhinoDoc doc = Rhino.RhinoDoc.ActiveDoc;
+                if (doc == null) return false;
+
+                List<Rhino.DocObjects.RhinoObject> objects = RCPachTools.Get_Poly_Scene_Objects(doc);
+                StringBuilder signature = new StringBuilder();
+                signature.Append(doc.RuntimeSerialNumber).Append('|').Append(doc.ModelUnitSystem)
+                    .Append('|').Append(doc.ModelAbsoluteTolerance.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                foreach (Rhino.DocObjects.RhinoObject obj in objects)
+                {
+                    signature.Append('|').Append(obj.Id).Append('|').Append(obj.Geometry.DataCRC(0))
+                        .Append('|').Append(obj.Attributes.LayerIndex);
+                    AppendUserStrings(obj.Geometry.GetUserStrings());
+                }
+
+                foreach (int layerIndex in objects.Select(obj => obj.Attributes.LayerIndex).Distinct())
+                    AppendUserStrings(doc.Layers[layerIndex].GetUserStrings());
+
+                void AppendUserStrings(System.Collections.Specialized.NameValueCollection values)
+                {
+                    signature.Append('|').Append(values.Count);
+                    foreach (string key in values.AllKeys.OrderBy(key => key, StringComparer.Ordinal))
+                        signature.Append('|').Append(key.Length).Append(':').Append(key)
+                            .Append('|').Append(values[key]?.Length ?? -1).Append(':').Append(values[key]);
+                }
+
+                var settings = (Room: signature.ToString(), MaxFrequency: maxFrequency, Pml: pml,
+                    Temperature: Medium.Temp_Celsius, Humidity: Medium.RelHumidity, Pressure: Medium.StaticPressure_hPa,
+                    AttenuationMethod: Medium.Atten_Method.SelectedIndex, EdgeCorrection: Medium.Edge_Frequency);
+                bool freefield = gridType == FvmGridType.Freefield;
+                bool reuse = freefield && FDTD != null && freefieldGridSettings == settings;
+
+                Polygon_Scene scene = null;
+                if (!reuse)
+                {
+                    scene = RCPachTools.Get_Poly_Scene(objects, settings.Humidity, false, settings.Temperature,
+                        settings.Pressure, settings.AttenuationMethod, settings.EdgeCorrection);
+                    if (scene == null || !scene.Complete)
+                    {
+                        MessageBox.Show("The room model is not complete or could not be loaded.\nPlease verify your model geometry.",
+                            "Invalid Room Model", MessageBoxButtons.OK);
+                        return false;
+                    }
+
+                    if (!await FitSceneMaterialsAsync(scene, maxFrequency)) return false;
+                }
+
+                if (Running) Loop_Click(null, EventArgs.Empty);
+                await playbackTask;
+                if (Rhino.RhinoDoc.ActiveDoc?.RuntimeSerialNumber != doc.RuntimeSerialNumber) return false;
+
+                if (reuse)
+                    FDTD.ResetFreefieldRun(signal, microphone, durationMs);
+                else
+                    FDTD = new FvmModel(scene, ref signal, ref microphone, maxFrequency, durationMs, gridType, null, 0, 0, 0, pml);
+
+                freefieldGridSettings = freefield ? settings : null;
+                return true;
+            }
 
             private static async Task<bool> FitSceneMaterialsAsync(Environment.Scene scene, double maxFrequency)
             {

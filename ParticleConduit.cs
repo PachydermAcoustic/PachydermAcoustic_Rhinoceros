@@ -250,7 +250,8 @@ namespace Pachyderm_Acoustic
                     {
                         for (int i = 0; i < P[j].Count; i++)
                         {
-                            PC.Add(P[j][i], System.Drawing.Color.FromArgb(P_Color(20 * System.Math.Log(pressure[j][i] / 2E-5)).ToArgb()));//0.0000000004
+                            double level = Utilities.AcousticalMath.SPL_Pressure(pressure[j][i]);
+                            PC.Add(P[j][i], System.Drawing.Color.FromArgb(P_Color(level).ToArgb()));
                         }
                     }
                 }
@@ -314,9 +315,7 @@ namespace Pachyderm_Acoustic
                     //nullfaces = new List<int>();
                     for (int i = 0; i < DisplayMesh[j].Faces.Count; i++)
                     {
-                        double V = 10 * System.Math.Log(pressure[j][i] * pressure[j][i] / 0.0000000004);//(Magnitude ? pressure[j][i] : pressure[j][i]), 2); / 0.0000000004);
-
-                        //if (V < V_Bounds[0]) { nullfaces.Add(i); continue; }
+                        double V = Utilities.AcousticalMath.SPL_Pressure(pressure[j][i]);
 
                         if (pressure[j].Count > 0)
                         {

@@ -67,20 +67,40 @@ namespace Pachyderm_Acoustic.UI
 
                         string executable = Path.DirectorySeparatorChar == '\\' ? "ffmpeg.exe" : "ffmpeg";
                         string pluginFolder = Path.GetDirectoryName(typeof(MovieCapture).Assembly.Location);
+                        string cacheFolder = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pachyderm", "ffmpeg");
                         string[] folders = new[]
                         {
                             Path.Combine(pluginFolder, "ffmpeg", "win-x64"),
                             Path.Combine(pluginFolder, "ffmpeg"),
                             pluginFolder,
-                            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pachyderm", "ffmpeg")
+                            cacheFolder
                         }.Concat((System.Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
                             .Split(Path.PathSeparator)).ToArray();
                         binaryFolder = folders.FirstOrDefault(folder => File.Exists(Path.Combine(folder.Trim('"'), executable)));
                         if (binaryFolder == null)
                         {
+                            Button.Text = "Downloading FFmpeg...";
+                            try
+                            {
+                                string downloaded = await Support.DownloadFFMPEGAsync(cacheFolder);
+                                binaryFolder = Path.GetDirectoryName(downloaded);
+                            }
+                            catch (Exception error) when (error is IOException || error is InvalidDataException ||
+                                error is UnauthorizedAccessException || error is PlatformNotSupportedException)
+                            {
+                                if (disposed) return;
+                                MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow,
+                                    error.Message + "\nMovie recording requires FFmpeg. Select an existing copy to continue.",
+                                    "Record Movie");
+                            }
+                            if (disposed) return;
+                        }
+                        if (binaryFolder == null)
+                        {
                             using (var locate = new OpenFileDialog { Title = "Locate FFmpeg to enable movie recording" })
                             {
-                                locate.Filters.Add(new FileFilter("FFmpeg executable", Path.GetExtension(executable)));
+                                if (Path.HasExtension(executable))
+                                    locate.Filters.Add(new FileFilter("FFmpeg executable", Path.GetExtension(executable)));
                                 if (locate.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) != DialogResult.Ok) return;
                                 binaryFolder = Path.GetDirectoryName(locate.FileName);
                                 executable = Path.GetFileName(locate.FileName);
@@ -127,7 +147,11 @@ namespace Pachyderm_Acoustic.UI
                 }
                 finally
                 {
-                    if (!disposed) Button.Enabled = true;
+                    if (!disposed)
+                    {
+                        if (!IsRecording) Button.Text = "Record Movie...";
+                        Button.Enabled = true;
+                    }
                 }
                 return;
             }

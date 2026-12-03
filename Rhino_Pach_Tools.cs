@@ -213,6 +213,12 @@ namespace Pachyderm_Acoustic
             /// <returns></returns>
             public static Environment.Polygon_Scene Get_Poly_Scene(double Rel_Humidity, bool edges, double AirTempC, double AirPressurePa, int AirAttenMethod, bool EdgeFreq)
             {
+                return Get_Poly_Scene(Get_Poly_Scene_Objects(Rhino.RhinoDoc.ActiveDoc), Rel_Humidity, edges,
+                    AirTempC, AirPressurePa, AirAttenMethod, EdgeFreq);
+            }
+
+            internal static List<Rhino.DocObjects.RhinoObject> Get_Poly_Scene_Objects(Rhino.RhinoDoc doc)
+            {
                 Rhino.DocObjects.ObjectEnumeratorSettings settings = new Rhino.DocObjects.ObjectEnumeratorSettings();
                 settings.DeletedObjects = false;
                 settings.HiddenObjects = false;
@@ -221,13 +227,19 @@ namespace Pachyderm_Acoustic
                 settings.VisibleFilter = true;
                 settings.ObjectTypeFilter = Rhino.DocObjects.ObjectType.Brep | Rhino.DocObjects.ObjectType.Surface | Rhino.DocObjects.ObjectType.Extrusion;
                 List<Rhino.DocObjects.RhinoObject> RC_List = new List<Rhino.DocObjects.RhinoObject>();
-                foreach (Rhino.DocObjects.RhinoObject RHobj in Rhino.RhinoDoc.ActiveDoc.Objects.GetObjectList(settings))
+                foreach (Rhino.DocObjects.RhinoObject RHobj in doc.Objects.GetObjectList(settings))
                 {
                     if (RHobj.ObjectType == Rhino.DocObjects.ObjectType.Brep || RHobj.ObjectType == Rhino.DocObjects.ObjectType.Surface || RHobj.ObjectType == Rhino.DocObjects.ObjectType.Extrusion)
                     {
                         RC_List.Add(RHobj);
                     }
                 }
+                return RC_List;
+            }
+
+            internal static Environment.Polygon_Scene Get_Poly_Scene(List<Rhino.DocObjects.RhinoObject> RC_List,
+                double Rel_Humidity, bool edges, double AirTempC, double AirPressurePa, int AirAttenMethod, bool EdgeFreq)
+            {
                 if (RC_List.Count != 0)
                 {
                     Environment.Foliage_Field foliage = UI.FoliageConduit.BuildField(RC_List);
