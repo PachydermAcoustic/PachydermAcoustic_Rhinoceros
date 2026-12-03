@@ -2029,7 +2029,7 @@ namespace Pachyderm_Acoustic
 
             private void Parameter_Choice_SelectedIndexChanged(object sender, System.EventArgs e)
             {
-                Update_Parameters();
+                Update_Parameters(selectHrtf: true);
             }
 
             private double[] Lateral_Pressure_Energy(double[] lateralPressure, int octave, double rhoC)
@@ -2042,7 +2042,7 @@ namespace Pachyderm_Acoustic
             private bool updatingParameters;
             private ParameterResultsView ParameterResults;
 
-            private void Update_Parameters()
+            private void Update_Parameters(bool selectHrtf = false)
             {
                 if (ParameterResults == null || updatingParameters || updatingAnalysis || Rhino.RhinoDoc.ActiveDoc == null) return;
                 updatingParameters = true;
@@ -2117,6 +2117,11 @@ namespace Pachyderm_Acoustic
                     bool echo = parameter.StartsWith("Echo Criterion", StringComparison.Ordinal);
                     double[] echoPressure = echo ? IR_Construction.Auralization_Filter(Direct_Data, IS_Data, Receiver, CutoffTime, SampleRate, receiver, sources, false, true, null) : null;
                     bool iacc = parameter.StartsWith("Interaural", StringComparison.Ordinal);
+                    if (iacc && hrtf == null && (!selectHrtf || GetOrLoadHrtf(this) == null))
+                    {
+                        ParameterResults.SetResults(parameter, "Select an HRTF SOFA file for interaural correlation. Help > Find HRTF Files lists download sources.", results);
+                        return;
+                    }
                     double[][][] binaural = iacc ? GenBandBinauralIRs(SampleRate, third) : null;
                     for (int band = 0; band < centers.Length; band++)
                     {
@@ -3723,46 +3728,10 @@ namespace Pachyderm_Acoustic
                 return Response;
             }
 
-            private static readonly object _hrtfLock = new object();
-            private static Pachyderm_Acoustic.Audio.HRTF _cachedHrtf = null;
-
             public static Pachyderm_Acoustic.Audio.HRTF GetOrLoadHrtf(PachHybridControl control)
             {
-                if (_cachedHrtf != null)
-                {
-                    return _cachedHrtf;
-                }
-
-                lock (_hrtfLock)
-                {
-                    if (_cachedHrtf != null)
-                        return _cachedHrtf;
-
-                    // Citation notice
-                    Rhino.RhinoApp.WriteLine(
-                        "Default HRTF (KEMAR subject 80) will be used.\n\n" +
-                        "We sincerely thank the Advanced Acoustic Information Systems Laboratory, RIEC, Tohoku University, Japan,\n" +
-                        "for providing this dataset.\n\n" +
-                        "Citation:\n" +
-                        "K. Watanabe, Y. Iwaya, Y. Suzuki, S. Takane, and S. Sato,\n" +
-                        "\"Dataset of head-related transfer functions measured with a circular loudspeaker array,\"\n" +
-                        "Acoust. Sci. & Tech. 35(3), 159-165 (2014). Copyright 2013 by Advanced Acoustic Information Systems Laboratory,\n" +
-                        "RIEC, Tohoku University, Japan. All rights reserved.\n\n");
-
-                    string dir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
-                    string kemarPath = Path.Combine(dir, "RIEC_hrir_subject_080.sofa");
-
-                    if (!File.Exists(kemarPath))
-                    {
-                        Console.WriteLine($"Error: Required HRTF file not found at: {kemarPath}");
-                        throw new FileNotFoundException($"HRTF file not found at: {kemarPath}");
-                    }
-
-                    _cachedHrtf = new Pachyderm_Acoustic.Audio.HRTF(kemarPath);
-                    Console.WriteLine($"Using HRTF file at: {kemarPath}");
-
-                    return _cachedHrtf;
-                }
+                if (control.hrtf == null) control.SelectHrtf();
+                return control.hrtf;
             }
 
             public double[][][] GenAllOctBandBinauralIRs(int sampleFrequency)
@@ -3773,6 +3742,7 @@ namespace Pachyderm_Acoustic
             private double[][][] GenBandBinauralIRs(int sampleFrequency, bool third)
             {
                 var hrtf = GetOrLoadHrtf(this);
+                if (hrtf == null) return null;
 
                 double[][] Broadband;
                 try
@@ -4219,6 +4189,30 @@ namespace Pachyderm_Acoustic
                 //else Player.Stop();
             }
 
+            private bool SelectHrtf()
+            {
+                HrtfCompensationOptions seed = new HrtfCompensationOptions();
+
+                if (_sysCompSettingsPrimitives != null)
+                {
+                    seed.SelectedEQ = (RhinoSystemCompSettings.EQType)_sysCompSettingsPrimitives.SelectedEQ;
+                    seed.SmoothingOct = _sysCompSettingsPrimitives.SmoothingOct;
+                    seed.MaxBoostDb = _sysCompSettingsPrimitives.MaxBoostDb;
+                    seed.LowFreqHz = _sysCompSettingsPrimitives.LowFreqHz;
+                    seed.MinPhase = _sysCompSettingsPrimitives.MinPhase;
+                    seed.IsCalibrated = _sysCompSettingsPrimitives.IsCalibrated;
+                    seed.FreeFieldIncidence = _sysCompSettingsPrimitives.FreeFieldIncidence;
+                }
+
+                var dlg = new Pachyderm_Acoustic.UI.PachHrtfDialog(null, seed);
+                bool ok = dlg.ShowModal(Rhino.UI.RhinoEtoApp.MainWindow);
+                if (!ok || dlg.ResultData == null) return false;
+
+                hrtf = dlg.ResultData.Hrtf;
+                _sysCompSettingsPrimitives = dlg.ResultData.CompensationPrimitives;
+                return true;
+            }
+
             private void DistributionType_SelectedIndexChanged(object sender, EventArgs e)
             {
                 Channel_View.Items.Clear();
@@ -4233,26 +4227,7 @@ namespace Pachyderm_Acoustic
                         Channel_View.Items.Add(channel.Right(1));
                         break;
                     case "Binaural (select file...)":
-                        HrtfCompensationOptions seed = new HrtfCompensationOptions();
-
-                        if (_sysCompSettingsPrimitives != null)
-                        {
-                            seed.SelectedEQ = (RhinoSystemCompSettings.EQType)_sysCompSettingsPrimitives.SelectedEQ;
-                            seed.SmoothingOct = _sysCompSettingsPrimitives.SmoothingOct;
-                            seed.MaxBoostDb = _sysCompSettingsPrimitives.MaxBoostDb;
-                            seed.LowFreqHz = _sysCompSettingsPrimitives.LowFreqHz;
-                            seed.MinPhase = _sysCompSettingsPrimitives.MinPhase;
-                            seed.IsCalibrated = _sysCompSettingsPrimitives.IsCalibrated;
-                            seed.FreeFieldIncidence = _sysCompSettingsPrimitives.FreeFieldIncidence;
-                        }
-
-                        string initialPath = null;
-                        var dlg = new Pachyderm_Acoustic.UI.PachHrtfDialog(initialPath, seed);
-                        bool ok = dlg.ShowModal(Rhino.UI.RhinoEtoApp.MainWindow);
-                        if (!ok || dlg.ResultData == null) return;
-
-                        hrtf = dlg.ResultData.Hrtf;
-                        _sysCompSettingsPrimitives = dlg.ResultData.CompensationPrimitives;
+                        if (!SelectHrtf()) return;
 
                         Channel_View.Items.Clear();
                         Channel_View.Items.Add(new channel(0, new Hare.Geometry.Vector(0, 0, 0), channel.channel_type.hrtf, 0));

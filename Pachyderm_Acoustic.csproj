@@ -115,7 +115,7 @@
     </BootstrapperPackage>
   </ItemGroup>-->
 		<!--<ItemGroup>-->
-		<Content Include="Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+		<Content Include="Resources\**\*" Exclude="Resources\libfftw3-3.dll;Resources\libfftw3f-3.dll" CopyToOutputDirectory="PreserveNewest" />
 		<Content Include="misc\**\*" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="ffmpeg\**\*" Exclude="ffmpeg\**\ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
