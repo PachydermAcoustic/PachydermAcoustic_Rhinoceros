@@ -96,8 +96,9 @@ namespace Pachyderm_Acoustic.UI
                     analysis.Segments[index - 1].SuggestedState = states[MotorsportChoice("Operating state for segment " + index, states)];
                 }
                 double duration = analysis.Segments.Sum(segment => segment.OperatingLegs.Sum(leg => leg.DurationSeconds));
+                if (!drag) RhinoApp.WriteLine($"Calculated lap time from the track speed profile is {duration:F2} s.");
                 double passesPerHour;
-                if (!drag && MotorsportChoice($"Hourly individual-vehicle pass rate (modeled lap time: {duration:F2} s)", new[] { "FromCarsAndLapTime", "ExplicitPassesPerHour" }) == 0)
+                if (!drag && MotorsportChoice("Hourly individual-vehicle pass rate", new[] { "Automatic", "ExplicitPassesPerHour" }) == 0)
                 {
                     int cars = 1;
                     if (RhinoGet.GetInteger("Actual number of circulating cars", true, ref cars, 1, 10000) != Result.Success) throw new OperationCanceledException();

@@ -27,6 +27,7 @@ using Rhino.UI.ObjectProperties;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -383,6 +384,7 @@ namespace Pachyderm_Acoustic
                 srclbl.Text = "Select Sources...";
                 srclbl.TextAlignment = TextAlignment.Left;
                 this.SourceList.Height = 80;
+                this.SourceList.Update += (sender, args) => Update_SEL_Controls();
                 this.SourceList.Update += (sender, args) => { if (Graph_Type.SelectedIndex != 8) Update_Graph(sender, args); };
                 this.SourceList.Update += Update_Map_Preview;
                 AnalysisLayout.AddRow(srclbl);
@@ -698,6 +700,7 @@ namespace Pachyderm_Acoustic
             Source[] Source;
             Brep[] Rec_Srfs;
             double[] deltaSEL;
+            bool[] selAvailable;
             double[] velocity_mps;
             PachMapReceiver[] Map;
             WaveConduit WC;
@@ -735,6 +738,7 @@ namespace Pachyderm_Acoustic
 
                 SourceList.Clear();
                 Map = null;
+                Update_SEL_Controls();
                 System.Threading.Thread.Sleep(500);
 
                 if (!p.Source(out Source, SimulationThirdOctave.Checked, 4 / (Increment.Value * 0.01)) || Rec_Srfs == null)
@@ -743,6 +747,8 @@ namespace Pachyderm_Acoustic
                     return;
                 }
 
+                var sourceDoc = Rhino.RhinoDoc.ActiveDoc;
+                Guid[] sourceIds = SourceConduit.Instance.UUID.ToArray();
                 foreach (Source source in Source) source.SetBandResolution(SimulationThirdOctave.Checked);
 
                 Hare.Geometry.Point[] SPT;
@@ -800,6 +806,7 @@ namespace Pachyderm_Acoustic
                 }
 
                 deltaSEL = new double[Source.Length];
+                selAvailable = new bool[Source.Length];
                 velocity_mps = new double[Source.Length];
 
                 for (int s_id = 0; s_id < Source.Length; s_id++)
@@ -910,30 +917,51 @@ namespace Pachyderm_Acoustic
                     }
                     Source[s_id].Lighten();
 
-                    // Capture SEL and Lmax deltas for FHWA traffic line sources (hourly Leq → SEL)
+                    // Cluster members retain their Rhino source indices. The map has one result per cluster.
                     try
                     {
-                        var srcGuid = Pachyderm_Acoustic.UI.SourceConduit.Instance.UUID[s_id];
-                        var rhObj = Rhino.RhinoDoc.ActiveDoc.Objects.Find(srcGuid);
-                        var sType = rhObj?.Geometry?.GetUserString("SourceType") ?? string.Empty;
-
-                        if (Source[s_id] is Pachyderm_Acoustic.Environment.LineSource &&
-                        sType.StartsWith("Traffic (FHWA)", StringComparison.Ordinal))
+                        IEnumerable<Source> members = Source[s_id] is SourceCluster sourceCluster
+                            ? (IEnumerable<Source>)sourceCluster.Sources : new[] { Source[s_id] };
+                        double passRate = 0;
+                        foreach (Source member in members)
                         {
-                            int automobiles = (int)double.Parse(rhObj.Geometry.GetUserString("Automobiles"));
-                            int mediumTrucks = (int)double.Parse(rhObj.Geometry.GetUserString("Medium_Trucks"));
-                            int heavyTrucks = (int)double.Parse(rhObj.Geometry.GetUserString("Heavy_Trucks"));
-                            int buses = (int)double.Parse(rhObj.Geometry.GetUserString("Buses"));
-                            int motorcycles = (int)double.Parse(rhObj.Geometry.GetUserString("Motorcycles"));
-                            int veh = automobiles + mediumTrucks + heavyTrucks + buses + motorcycles;
-                            velocity_mps[s_id] = (double.Parse(rhObj.Geometry.GetUserString("Velocity")) * 1000 / 3600);
+                            var rhObj = sourceDoc.Objects.Find(sourceIds[member.Source_ID()]);
+                            var geometry = rhObj?.Geometry;
+                            string storedRate = geometry?.GetUserString("PassesPerHour") ?? rhObj?.Attributes.GetUserString("PassesPerHour");
+                            bool fhwaTraffic = member is LineSource &&
+                                (geometry?.GetUserString("SourceType") ?? string.Empty).StartsWith("Traffic (FHWA)", StringComparison.Ordinal);
+                            if (!double.TryParse(storedRate, NumberStyles.Float, CultureInfo.InvariantCulture, out double memberRate))
+                                double.TryParse(storedRate, NumberStyles.Float, CultureInfo.CurrentCulture, out memberRate);
+                            if (fhwaTraffic)
+                            {
+                                if (double.TryParse(geometry.GetUserString("Velocity"), out double velocity))
+                                    velocity_mps[s_id] = velocity / 3.6;
+                                if (!(memberRate > 0 && double.IsFinite(memberRate)))
+                                {
+                                    memberRate = (int)double.Parse(geometry.GetUserString("Automobiles")) +
+                                        (int)double.Parse(geometry.GetUserString("Medium_Trucks")) +
+                                        (int)double.Parse(geometry.GetUserString("Heavy_Trucks")) +
+                                        (int)double.Parse(geometry.GetUserString("Buses")) +
+                                        (int)double.Parse(geometry.GetUserString("Motorcycles"));
+                                }
+                            }
 
-                            deltaSEL[s_id] = AcousticalMath.Est_SEL_from_Leq(0, veh, 3600);
+                            if (!(memberRate > 0 && double.IsFinite(memberRate)) || (passRate > 0 && passRate != memberRate))
+                            {
+                                passRate = 0;
+                                break;
+                            }
+                            passRate = memberRate;
+                        }
+                        if (passRate > 0)
+                        {
+                            deltaSEL[s_id] = AcousticalMath.Est_SEL_from_Leq(0, passRate, 3600);
+                            selAvailable[s_id] = true;
                         }
                     }
                     catch (Exception ex)
                     {
-                        Rhino.RhinoApp.WriteLine($"FHWA delta capture error (source {s_id}): {ex.Message}");
+                        Rhino.RhinoApp.WriteLine($"SEL pass-rate capture error (source {s_id}): {ex.Message}");
                     }
 
                 }
@@ -949,6 +977,7 @@ namespace Pachyderm_Acoustic
                 {
                     UpdateResultBands();
                     SourceList.Populate(null, null, Map);
+                    Update_SEL_Controls();
 
                     if (SavePath != null) Utilities.FileIO.Write_pachm(SavePath, Map);
                 }
@@ -1801,10 +1830,12 @@ namespace Pachyderm_Acoustic
                 switch (Parameter_Selection.SelectedKey)
                 {
                     case "Sound Pressure Level":
+                    case "Sound Exposure Level":
                         Current_SPLMin = (double)this.color_control.Min;
                         Current_SPLMax = (double)this.color_control.Max;
                         break;
                     case "Sound Pressure Level (A-weighted)":
+                    case "Sound Exposure Level (A-weighted)":
                         Current_SPLAMin = (double)this.color_control.Min;
                         Current_SPLAMax = (double)this.color_control.Max;
                         break;
@@ -1951,7 +1982,10 @@ namespace Pachyderm_Acoustic
                 if (!Calculate.Enabled) throw new InvalidOperationException("Wait for the active mapping calculation to finish.");
 
                 Map = maps;
+                deltaSEL = null;
+                selAvailable = null;
                 SourceList.Clear();
+                Update_SEL_Controls();
                 UpdateResultBands();
                 SourceList.Populate(null, null, Map);
                 WC = new WaveConduit(color_control.Scale, new double[] { Current_SPLMin, Current_SPLMax });
@@ -1966,9 +2000,11 @@ namespace Pachyderm_Acoustic
                     switch (Parameter_Selection.SelectedKey)
                     {
                         case "Sound Pressure Level":
+                        case "Sound Exposure Level":
                             color_control.setscale(Current_SPLMin, Current_SPLMax);
                             break;
                         case "Sound Pressure Level (A-weighted)":
+                        case "Sound Exposure Level (A-weighted)":
                             color_control.setscale(Current_SPLAMin, Current_SPLAMax);
                             break;
                         case "Sound Pressure Level (C-weighted)":
@@ -2029,7 +2065,9 @@ namespace Pachyderm_Acoustic
                 double min = double.PositiveInfinity, max = double.NegativeInfinity;
                 switch (Parameter_Selection.SelectedKey as string)
                 {
+                    case "Sound Exposure Level":
                     case "Sound Pressure Level": min = Current_SPLMin; max = Current_SPLMax; break;
+                    case "Sound Exposure Level (A-weighted)":
                     case "Sound Pressure Level (A-weighted)": min = Current_SPLAMin; max = Current_SPLAMax; break;
                     case "Sound Pressure Level (C-weighted)": min = Current_SPLCMin; max = Current_SPLCMax; break;
                     case "Reverberation Time (T-15)": min = Current_RTMin; max = Current_RTMax; break;
@@ -2173,7 +2211,7 @@ namespace Pachyderm_Acoustic
                 distributionDirection.Visible = angular;
                 distributionNormalFit.Enabled = !circular;
                 Octave.Enabled = !metric.Contains("weighted") && !metric.StartsWith("Speech Transmission");
-                if (sources.Any(source => Map[source].Time1Pt) && !(metric.StartsWith("Sound Pressure") || angular))
+                if (sources.Any(source => Map[source].Time1Pt) && !(metric.StartsWith("Sound Pressure") || metric.StartsWith("Sound Exposure") || angular))
                 { responseSummary.Text = "This parameter requires time-resolved map data."; return; }
                 double lower, upper;
                 double[] values = Map_Parameter_Values(metric, band, sources, out lower, out upper);
@@ -2439,6 +2477,24 @@ namespace Pachyderm_Acoustic
                 }
                 receiverDirection.Visible = available && (Parameter_Selection.SelectedKey == "Lateral Fraction (LF)" || Parameter_Selection.SelectedKey == "Lateral Efficiency (LE)");
                 if (available && faceSourceCenter.Checked == true) Update_Receiver_Direction();
+            }
+
+            private void Update_SEL_Controls()
+            {
+                List<int> sources = SourceList.SelectedSources();
+                bool available = Map != null && selAvailable != null && sources.Count > 0 &&
+                    sources.All(source => source < selAvailable.Length && selAvailable[source]);
+                string[] metrics = { "Sound Exposure Level", "Sound Exposure Level (A-weighted)" };
+                foreach (DropDown selection in new[] { Parameter_Selection, distributionParameter })
+                {
+                    if (!available && metrics.Contains(selection.SelectedKey)) selection.SelectedIndex = 0;
+                    foreach (string name in metrics)
+                    {
+                        var item = selection.Items.FirstOrDefault(value => value.Key == name);
+                        if (available && item == null) selection.Items.Add(name);
+                        else if (!available && item != null) selection.Items.Remove(item);
+                    }
+                }
             }
 
             public bool Simulations_Ready()
