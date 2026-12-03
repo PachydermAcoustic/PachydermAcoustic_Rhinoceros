@@ -85,3 +85,24 @@ Boxelder	Acer negundo	30	50	1.1811023622047245	5.905511811023622	false	https://p
 American basswood	Tilia americana	60	80	5	6.000000000000001	false	https://plants.ces.ncsu.edu/plants/tilia-americana/	76.2	127	https://mdc.mo.gov/discover-nature/field-guide/american-basswood-american-linden	false
 Flowering dogwood	Cornus florida	15	25	2.362204724409449	3.937007874015748	false	https://plants.ces.ncsu.edu/plants/cornus-florida/	30	50	https://gobotany.nativeplanttrust.org/species/benthamidia/florida/	false
 Eastern hemlock	Tsuga canadensis	40	70	0.2755905511811024	0.5118110236220472	true	https://plants.ces.ncsu.edu/plants/tsuga-canadensis/	1.5	2	https://www.dnr.state.mn.us/rsg/species-detail.html?id=10686	false
+# Naples / Collier County additions (2026-12-02). Choose species by habitat and site inventory.
+# Palm entries use individual frond segments or leaflets. Saw palmetto width is provisional.
+# South Florida slash pine and pond cypress use published species-level needle widths.
+South Florida slash pine	Pinus elliottii var. densa	60	80	5.90551	7.87402	true	https://ffl.ifas.ufl.edu/media/fflifasufledu/docs/FFL-Plant-Guide_v03222022_web.pdf#page=45	1.2	1.5	https://floranorthamerica.org/Pinus_elliottii	false
+Laurel oak	Quercus laurifolia	60	70	1.1811	3.54331	true	https://ask.ifas.ufl.edu/publication/EP348	20	30	https://harvest.cals.ncsu.edu/plantguidedb/index.cfm?ViewPlantID=10708	false
+Sand live oak	Quercus geminata	25	50	0.75	5	true	https://virtual.arboretum.ucf.edu/sand-live-oak/	6.35	38.1	https://ask.ifas.ufl.edu/publication/SG182	false
+Myrtle oak	Quercus myrtifolia	20	40	0.8	3	true	https://ask.ifas.ufl.edu/publication/EP348	10.16	50.8	https://ask.ifas.ufl.edu/publication/SG183	false
+Cabbage palm	Sabal palmetto	45	70	21.65354	47.24409	true	https://ask.ifas.ufl.edu/publication/EH157	25	42	https://scholarship.claremont.edu/aliso/vol12/iss4/2/	true
+Saw palmetto	Serenoa repens	3	6	24	36	true	https://ask.ifas.ufl.edu/publication/FP547	30	30	https://dendro.cnre.vt.edu/dendrology/carddetail.cfm?ID=355 (segment length only; width is a provisional model assumption)	true
+Bald cypress	Taxodium distichum	60	80	0.5	0.75	false	https://ask.ifas.ufl.edu/publication/ST620	1	1	https://efloras.org/florataxon.aspx?flora_id=2&taxon_id=200005404	false
+Pond cypress	Taxodium ascendens	50	60	0.375	0.375	false	https://ask.ifas.ufl.edu/publication/ST619	1	1	https://efloras.org/florataxon.aspx?flora_id=2&taxon_id=200005404	false
+Pop ash	Fraxinus caroliniana	30	50	3	5	false	https://ask.ifas.ufl.edu/publication/FR318	20	30	https://www.nybg.org/content/uploads/2018/01/SCI_Ash_Field_Guide_3_web.pdf#page=7	true
+Pond apple	Annona glabra	25	40	2.95276	5.90551	true	https://ask.ifas.ufl.edu/publication/EH157	35	80	https://apps.lucidcentral.org/rainforest/pdf/entities/annona_glabra.pdf	false
+Florida royal palm	Roystonea regia	50	70	24.80315	46.85039	true	https://ask.ifas.ufl.edu/publication/ST574	25	46	https://www.worldfloraonline.org/taxon/wfo-0000298342	true
+Gumbo limbo	Bursera simaruba	25	40	1.77165	3.54331	false	https://ask.ifas.ufl.edu/publication/ST104	20	40	https://apps.worldagroforestry.org/treedb2/speciesprofile.php?Spid=391	true
+Strangler fig	Ficus aurea	40	50	2.95276	7.08661	true	https://ask.ifas.ufl.edu/publication/EH157	35	100	https://www.floridamuseum.ufl.edu/wp-content/uploads/sites/67/2026/02/Flora-of-Florida-Franck-2026.pdf#page=421	false
+Seagrape	Coccoloba uvifera	35	50	2.75591	7.87402	true	https://ask.ifas.ufl.edu/publication/ST175	100	180	https://panamabiota.org/stri/taxa/index.php?clid=195&taxauthid=1&tid=63344	false
+Red mangrove	Rhizophora mangle	20	75	1.9685	5.90551	true	https://ask.ifas.ufl.edu/publication/FP502	35	70	https://www.ntbg.org/database/plants/detail/Rhizophora-mangle	false
+Black mangrove	Avicennia germinans	40	50	1.77165	5.90551	true	https://ask.ifas.ufl.edu/publication/FR321	18	44	https://www.worldfloraonline.org/taxon/wfo-0000302902	false
+White mangrove	Laguncularia racemosa	30	40	0.7874	3.54331	true	https://ask.ifas.ufl.edu/publication/FR325	15	50	https://d2r6h7ytneza1l.cloudfront.net/title/73fe3822-2e0c-4d3e-b7b7-8af51dce7ea6/wunderlin4_excerpt.pdf#page=3	false
+Melaleuca (invasive)	Melaleuca quinquenervia	49	69	1.1811	2.75591	true	https://research.fs.usda.gov/feis/species-reviews/melqui	8	24	https://plantnet.rbgsyd.nsw.gov.au/cgi-bin/NSWfl.pl?lvl=sp&name=Melaleuca~quinquenervia&page=nswfl	false
