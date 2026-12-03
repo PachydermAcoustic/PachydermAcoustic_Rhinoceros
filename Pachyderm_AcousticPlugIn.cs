@@ -342,6 +342,19 @@ namespace Pachyderm_Acoustic
 
                         var lineSrc = new Environment.LineSource(Samples, Utilities.RCPachTools.ModelToMeters((Origin.Geometry as Curve).GetLength()), SWL, line_El_m, id, thirdOctave);
 
+                        if (Origin.Geometry.GetUserString(Environment.LineSource.Coastdown.MetadataKey) == Environment.LineSource.Coastdown.Preset)
+                        {
+                            var curve = (Curve)Origin.Geometry;
+                            var headings = new Hare.Geometry.Vector[pts.Length];
+                            for (int i = 0; i < pts.Length; i++)
+                            {
+                                var tangent = curve.ClosestPoint(pts[i], out double t) ? curve.TangentAt(t)
+                                    : pts[Math.Min(i + 1, pts.Length - 1)] - pts[Math.Max(0, i - 1)];
+                                headings[i] = new Hare.Geometry.Vector(tangent.X, tangent.Y, tangent.Z);
+                            }
+                            lineSrc.D = new Environment.LineSource.Coastdown(headings);
+                        }
+
                         if (cluster == null) { S.Add(lineSrc); }
                         else { c_list.Add(lineSrc); }
                     }

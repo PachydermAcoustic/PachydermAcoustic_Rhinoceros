@@ -1104,7 +1104,7 @@ namespace Pachyderm_Acoustic
             }
         }
 
-        public class Motorsports_LineSource_Command : Command
+        public partial class Motorsports_LineSource_Command : Command
         {
             private const double GRAVITY = 9.81;
 
@@ -1201,6 +1201,16 @@ namespace Pachyderm_Acoustic
 
                 var trackCurve = go.Object(0).Curve();
                 if (trackCurve == null) return Result.Failure;
+
+                var sourceMode = new GetOption();
+                sourceMode.SetCommandPrompt("Motorsport source model (Enter retains FHWA)");
+                sourceMode.AddOption("FHWA");
+                int operatingOption = sourceMode.AddOption("OperatingStateSpectra");
+                sourceMode.AcceptNothing(true);
+                var selectedModel = sourceMode.Get();
+                if (selectedModel == GetResult.Cancel) return Result.Cancel;
+                if (selectedModel == GetResult.Option && sourceMode.OptionIndex() == operatingOption)
+                    return RunOperatingStates(doc, trackCurve);
 
                 double trackLength = Utilities.RCPachTools.ModelToMeters(trackCurve.GetLength());
                 RhinoApp.WriteLine($"Track length: {trackLength:F0} m ({trackLength / 1000.0:F2} km)");
@@ -1486,6 +1496,8 @@ namespace Pachyderm_Acoustic
                 public double Length;
                 public double AverageSpeedKph;
                 public bool FullThrottle;
+                public List<Motorsport_Operating_State.Leg> OperatingLegs;
+                public string SuggestedState;
             }
 
             private sealed class TrackAnalysis
@@ -1504,8 +1516,27 @@ namespace Pachyderm_Acoustic
                 double accelG,
                 double brakeG,
                 double minSpeedKph,
-                double maxSpeedKph)
+                double maxSpeedKph,
+                bool operatingMode = false, bool launchFromRest = false, bool stopAtEnd = false)
             {
+                List<Motorsport_Operating_State.Leg> BuildOperatingLegs(double[] parameters, double[] speedKph, int first, int last, double spacing)
+                {
+                    var legs = new List<Motorsport_Operating_State.Leg>();
+                    double time = 0;
+                    for (int index = first; index < last; index++)
+                    {
+                        double seconds = Motorsport_Operating_State.TraversalSeconds(spacing, speedKph[index] / 3.6, speedKph[index + 1] / 3.6);
+                        legs.Add(new Motorsport_Operating_State.Leg
+                        {
+                            Start = Utilities.RCPachTools.ModelPointToHare(crv.PointAt(parameters[index])),
+                            End = Utilities.RCPachTools.ModelPointToHare(crv.PointAt(parameters[index + 1])),
+                            StartSeconds = time, DurationSeconds = seconds,
+                            StartSpeed = speedKph[index] / 3.6, EndSpeed = speedKph[index + 1] / 3.6
+                        });
+                        time += seconds;
+                    }
+                    return legs;
+                }
                 var result = new TrackAnalysis();
 
                 // 1 sample per meter (you can relax this if you want)
@@ -1538,6 +1569,10 @@ namespace Pachyderm_Acoustic
                 }
 
                 double ds = L / (n - 1);
+
+                // Rest endpoints are opt-in; the legacy FHWA solver retains its initial caps.
+                if (operatingMode && launchFromRest) v[0] = 0;
+                if (operatingMode && stopAtEnd) v[n - 1] = 0;
 
                 // accel pass (forward)
                 for (int i = 1; i < n; i++)
@@ -1593,7 +1628,10 @@ namespace Pachyderm_Acoustic
                             EndT = segEndT,
                             Length = Math.Max(0.01, endS - startS),
                             AverageSpeedKph = avgV,
-                            FullThrottle = fullThrottle
+                            FullThrottle = fullThrottle,
+                            OperatingLegs = operatingMode ? BuildOperatingLegs(t, v, start, i, ds) : null,
+                            SuggestedState = operatingMode ? (v[i] < v[start] - 0.5 ? "Braking" :
+                                v[i] > v[start] + 0.5 || avgV >= maxSpeedKph - 0.5 ? "Powered" : "PartLoad") : null
                         });
 
                         start = i;
@@ -1912,7 +1950,28 @@ namespace Pachyderm_Acoustic
                             Aim = rhino_object.Geometry.GetUserString("Aiming");
                             SWLMax = strballoon.Length == 24 ? rhino_object.Geometry.GetUserString("SWLMaxThird") : rhino_object.Geometry.GetUserString("SWLMax");
                             string[] A = Aim.Split(';');
-                            Balloon L = new Balloon(strballoon, Utilities.RCPachTools.ModelPointToHare(rhino_object.Geometry.GetBoundingBox(true).Min));
+                            var center = Utilities.RCPachTools.ModelPointToHare(rhino_object.Geometry.GetBoundingBox(true).Min);
+                            int displayBand = strballoon.Length == 24 ? 13 : 4;
+                            string design = rhino_object.Geometry.GetUserString("LoudspeakerDesign");
+                            if (!string.IsNullOrEmpty(design))
+                            {
+                                try
+                                {
+                                    var definition = System.Xml.Linq.XElement.Parse(design);
+                                    var culture = System.Globalization.CultureInfo.InvariantCulture;
+                                    if (double.TryParse((string)definition.Attribute("highestHz"),
+                                        System.Globalization.NumberStyles.Float, culture, out double highest))
+                                    {
+                                        double[] centers = strballoon.Length == 24
+                                            ? Utilities.AcousticalMath.ThirdOctaveCenters()
+                                            : Utilities.AcousticalMath.OctaveCenters();
+                                        int lastSolved = Array.FindLastIndex(centers, frequency => frequency <= highest);
+                                        if (lastSolved >= 0) displayBand = lastSolved;
+                                    }
+                                }
+                                catch (System.Xml.XmlException) { /* Keep the standard preview for malformed metadata. */ }
+                            }
+                            Balloon L = new Balloon(strballoon, center, displayBand);
                             L.CurrentAlt = float.Parse(A[0]);
                             L.CurrentAzi = float.Parse(A[1]);
                             L.CurrentAxi = float.Parse(A[2]);
