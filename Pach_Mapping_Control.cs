@@ -55,11 +55,32 @@ namespace Pachyderm_Acoustic
             private Label GeoLbl;
             private Label ConvLbl;
             private CheckBox Screen_Attenuation;
+            private RadioButton Cylindrical_Search;
+            private RadioButton Face_Traversal;
+            private RadioButton Three_Direction_Search;
             private CheckBox Image_Sources;
             private NumericStepper Image_Order;
             private RadioButton Rec_Centroid;
             private RadioButton Rec_Vertex;
             private CheckBox Offset_Mesh;
+            private readonly DropDown Receiver_Preset = new DropDown { Width = 300 };
+            private bool applyingReceiverPreset;
+            private readonly DropDown Receiver_Distance_Mode = new DropDown();
+            private readonly DropDown Deterministic_Distance_Mode = new DropDown();
+            private readonly DropDown Receiver_Radius_Mode = new DropDown();
+            private readonly NumericStepper Receiver_Distance = new NumericStepper { MinValue = 0, MaxValue = 10000, DecimalPlaces = 2, Value = 0 };
+            private readonly NumericStepper Deterministic_Distance = new NumericStepper { MinValue = 0, MaxValue = 10000, DecimalPlaces = 2, Value = 0 };
+            private readonly NumericStepper Receiver_Radius = new NumericStepper { MinValue = 0.01, MaxValue = 10000, DecimalPlaces = 2, Value = 25 };
+            private readonly CheckBox Show_Receiver_Preview = new CheckBox { Text = "Show in Rhino viewport", Checked = true };
+            private readonly Label Receiver_Preview_Status = new Label { Wrap = WrapMode.Word };
+            private readonly Receiver_Preview_Conduit receiverPreview = new Receiver_Preview_Conduit();
+            private Form receiverSetup;
+            private Hare.Geometry.Topology receiverPreviewTopology;
+            private int[] receiverPreviewIndices;
+            private double receiverPreviewIncrement, receiverPreviewScale;
+            private bool receiverPreviewOffset, receiverPreviewOnVertices;
+            private const int Receiver_Preview_Limit = 500;
+            private uint receiverDocument;
             private CheckBox Sum_Time;
             private RadioButton Disp_Other;
             private RadioButton Disp_Audience;
@@ -123,6 +144,20 @@ namespace Pachyderm_Acoustic
             private NumericStepper Receiver_Selection;
             private Label RecLbl;
 
+            private readonly TabPage tabParams = new TabPage { Text = "Params" };
+            private readonly TabControl dataTabs = new TabControl();
+            private readonly DropDown spectrumParameter = new DropDown();
+            private readonly DropDown spectrumDirection = new DropDown { Visible = false };
+            private readonly NumericStepper splReceiver = new NumericStepper { MinValue = 0, MaxValue = 0 };
+            private readonly Button pickSPLReceiver = new Button { Text = "Pick Grid Receiver" };
+            private readonly Button pickSPLPoint = new Button { Text = "Select Point Object" };
+            private readonly Button exportParameterResults = new Button { Text = "Export Multi-oint Results" };
+            private readonly Label splSummary = new Label { Wrap = WrapMode.Word };
+            private readonly ScottPlot.Eto.EtoPlot splView = new ScottPlot.Eto.EtoPlot { Size = new Size(-1, 300) };
+            private readonly Mapindicator splPointer = new Mapindicator();
+            private Dictionary<int, double> splPointWeights;
+            private Point3d splMapPoint;
+
             private TabPage tabTflip;
             private NumericStepper Integration_select;
             private Label IntDmnLbl;
@@ -167,10 +202,10 @@ namespace Pachyderm_Acoustic
                 this.DetailedConvergence = new RadioButton();
 
                 this.Disp_Audience = new RadioButton();
-                this.Disp_Other = new RadioButton();
+                this.Disp_Other = new RadioButton(this.Disp_Audience);
 
                 this.Rec_Centroid = new RadioButton();
-                this.Rec_Vertex = new RadioButton();
+                this.Rec_Vertex = new RadioButton(this.Rec_Centroid);
                 this.Calculate = new Button();
                 this.Screen_Attenuation = new CheckBox();
                 this.tabOutput = new TabPage();
@@ -265,42 +300,53 @@ namespace Pachyderm_Acoustic
                 mapping.Spacing = new Size(8, 8);
                 Calc_Layout.AddRow(mapping);
                 this.GeoLbl.Text = "Geometry";
-                this.Offset_Mesh.Text = "Mesh Offset by Increment";
-                this.Offset_Mesh.Checked = true;
-                this.Offset_Mesh.Width = 100;
                 Select_Map.Text = "Select Mapping Surface...";
                 Select_Map.Width = 350;
-                mapping.AddRow(Select_Map, Offset_Mesh);
+                Button receiverSetupButton = new Button { Text = "Receiver Setup..." };
+                receiverSetupButton.Click += Show_Receiver_Setup;
+                mapping.AddRow(Select_Map, receiverSetupButton);
 
-                GroupBox Rec_Disp = new GroupBox();
-                Rec_Disp.Text = "Receiver Displacement";
-                StackLayout RD = new StackLayout();
-                RD.Spacing = 8;
-                this.Disp_Audience.Text = "Audience (+z displacement)";
+                this.Offset_Mesh.Text = "Offset display mesh by one increment";
+                this.Offset_Mesh.Checked = true;
+                this.Disp_Audience.Text = "Audience (world +Z)";
                 this.Disp_Audience.Checked = true;
-                this.Disp_Audience.MouseUp += Rec_Disp_CheckedChanged;
-                this.Disp_Other.Text = "Other (Normal displacement)";
-                this.Disp_Other.MouseUp += Rec_Disp_CheckedChanged;
-                RD.Items.Add(Disp_Audience);
-                RD.Items.Add(Disp_Other);
-                Rec_Disp.Content = RD;
-
-                GroupBox Rec_Orient = new GroupBox();
-                Rec_Orient.Text = "Receiver Orientation";
-                StackLayout RO = new StackLayout();
-                RO.Spacing = 8;
+                this.Disp_Other.Text = "Normal Displacement";
                 this.Rec_Centroid.Text = "Face Centroid (no interpolation)";
                 this.Rec_Centroid.Checked = true;
-                this.Rec_Centroid.MouseUp += Rec_OR_CheckedChanged;
-                this.Rec_Vertex.Text = "Vertex (false color interp)";
-                this.Rec_Vertex.MouseUp += Rec_OR_CheckedChanged;
-                RO.Items.Add(Rec_Centroid);
-                RO.Items.Add(Rec_Vertex);
-                Rec_Orient.Content = RO;
-                DynamicLayout RS = new DynamicLayout();
-                RS.Spacing = new Size(8, 8);
-                RS.AddRow(Rec_Disp, Rec_Orient);
-                Calc_Layout.AddRow(RS);
+                this.Rec_Vertex.Text = "Vertex (false color interpolation)";
+
+                Receiver_Distance_Mode.Items.Add("Half Increment");
+                Receiver_Distance_Mode.Items.Add("Explicit");
+                Receiver_Distance_Mode.SelectedIndex = 0;
+                Deterministic_Distance_Mode.Items.Add("Same as ray receivers");
+                Deterministic_Distance_Mode.Items.Add("Half Increment");
+                Deterministic_Distance_Mode.Items.Add("Explicit");
+                Deterministic_Distance_Mode.SelectedIndex = 0;
+                Receiver_Radius_Mode.Items.Add("Half Increment");
+                Receiver_Radius_Mode.Items.Add("Explicit");
+                Receiver_Radius_Mode.SelectedIndex = 0;
+
+                Receiver_Preset.Items.Add("Custom");
+                Receiver_Preset.Items.Add("Ground map");
+                Receiver_Preset.Items.Add("Audience parterre");
+                Receiver_Preset.Items.Add("Construction surface - hide before running");
+                Receiver_Preset.SelectedIndexChanged += Apply_Receiver_Preset;
+
+                Disp_Audience.CheckedChanged += (sender, e) => { if (Disp_Audience.Checked) Update_Receiver_Preview(sender, e); };
+                Disp_Other.CheckedChanged += (sender, e) => { if (Disp_Other.Checked) Update_Receiver_Preview(sender, e); };
+                Rec_Centroid.CheckedChanged += (sender, e) => { if (Rec_Centroid.Checked) Update_Receiver_Preview(sender, e); };
+                Rec_Vertex.CheckedChanged += (sender, e) => { if (Rec_Vertex.Checked) Update_Receiver_Preview(sender, e); };
+                Offset_Mesh.CheckedChanged += Update_Receiver_Preview;
+                Show_Receiver_Preview.CheckedChanged += Update_Receiver_Preview;
+                Receiver_Distance_Mode.SelectedIndexChanged += Update_Receiver_Preview;
+                Deterministic_Distance_Mode.SelectedIndexChanged += Update_Receiver_Preview;
+                Receiver_Radius_Mode.SelectedIndexChanged += Update_Receiver_Preview;
+                Receiver_Distance.ValueChanged += Update_Receiver_Preview;
+                Deterministic_Distance.ValueChanged += Update_Receiver_Preview;
+                Receiver_Radius.ValueChanged += Update_Receiver_Preview;
+                Increment.ValueChanged += Update_Receiver_Preview;
+                Receiver_Preset.SelectedIndex = 2;
+
                 SimulationOctave = new RadioButton { Text = "Octave", Checked = true };
                 SimulationThirdOctave = new RadioButton(SimulationOctave) { Text = "Third octave" };
                 StackLayout bandSelection = new StackLayout
@@ -335,7 +381,7 @@ namespace Pachyderm_Acoustic
 
                 this.RayNo.Text = "Number of Rays";
                 this.COTime.Text = "Cut Off Time (ms)";
-                this.MapIncr.Text = "Map Increment (cm.)";
+                this.MapIncr.Text = "Map Increment (cm)";
                 this.RT_Count.Increment = 1000;
                 this.RT_Count.MaxValue = 10000000;
                 this.RT_Count.MinValue = 100;
@@ -352,12 +398,31 @@ namespace Pachyderm_Acoustic
                 RCT.AddRow(Image_Sources, null, Image_Order);
                 RCT.AddRow(RayNo, null, RT_Count);
                 RCT.AddRow(COTime, null, CO_TIME);
-                RCT.AddRow(MapIncr, null, Increment);
                 Calc_Layout.AddRow(RCT);
 
                 this.Screen_Attenuation.Text = "Screen Calculation (Use for Environmental Noise Simulations)";
+                Cylindrical_Search = new RadioButton { Text = "Cylindrical Search", Checked = true };
+                Face_Traversal = new RadioButton(Cylindrical_Search)
+                {
+                    Text = "Face Traversal",
+                    ToolTip = "Follow successive blocking screens. Search all scene edges if the local traversal cannot resolve the route."
+                };
+                Three_Direction_Search = new RadioButton(Cylindrical_Search)
+                {
+                    Text = "Three-Direction Search",
+                    ToolTip = "Use the shortest clear route over the top or around either side."
+                };
+                StackLayout screenSearch = new StackLayout
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Enabled = Screen_Attenuation.Checked == true,
+                    Items = { Cylindrical_Search, Face_Traversal, Three_Direction_Search }
+                };
+                Screen_Attenuation.CheckedChanged += (sender, args) => screenSearch.Enabled = Screen_Attenuation.Checked == true;
                 DynamicLayout SARow = new DynamicLayout();
                 SARow.AddRow(null, Screen_Attenuation, null);
+                SARow.AddRow(null, screenSearch, null);
                 Calc_Layout.AddRow(SARow);
 
                 DynamicLayout Rset = new DynamicLayout();
@@ -421,6 +486,21 @@ namespace Pachyderm_Acoustic
                 color_control.Update += Parameter_Selection_SelectedIndexChanged;
                 color_control.On_Output_Changed += Parameter_Selection_SelectedIndexChanged;
                 color_control.Octave.SelectedIndexChanged += Update_Map_Preview;
+                selectMapImage.Click += Select_Burned_Map_Click;
+                clearMapImage.Click += (sender, args) => Set_Burned_Map_Sources(Rhino.RhinoDoc.ActiveDoc, Array.Empty<Guid>(), Map_Preview_Visible);
+                var opacityLabel = new Label { Text = $"False color opacity: {mapOpacity.Value}%" };
+                mapOpacity.ValueChanged += (sender, args) =>
+                {
+                    opacityLabel.Text = $"False color opacity: {mapOpacity.Value}%";
+                    if (burnedMapPreview?.Enabled == true) mapOpacityTimer.Start();
+                };
+                mapOpacityTimer.Elapsed += Update_Burned_Map_Opacity;
+                color_control.ControlCluster.Items.Add(new StackLayout
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 6, Items = { selectMapImage, clearMapImage }
+                });
+                color_control.ControlCluster.Items.Add(opacityLabel);
+                color_control.ControlCluster.Items.Add(mapOpacity);
                 OL.AddRow(color_control);
 
                 receiverAltitude.DecimalPlaces = receiverAzimuth.DecimalPlaces = 2;
@@ -530,7 +610,7 @@ namespace Pachyderm_Acoustic
                 this.tabOutput.Padding = new Padding(8, 8, 8, 8);
                 this.TabOutputModes.Pages.Add(this.tabOutput);
 
-                //Tab page 3 - Impulses
+                //Tab page 3 - Data
 
                 this.tabIRs.Text = "Impulses";
                 DynamicLayout IRL = new DynamicLayout();
@@ -602,7 +682,48 @@ namespace Pachyderm_Acoustic
 
                 tabIRs.Content = IRL;
                 this.tabIRs.Padding = new Padding(8, 8, 8, 8);
-                this.TabOutputModes.Pages.Add(this.tabIRs);
+                dataTabs.Pages.Add(tabIRs);
+
+                foreach (var item in Parameter_Selection.Items)
+                    if (!item.Key.Contains("weighted") && !item.Key.StartsWith("Speech Transmission") &&
+                        item.Key != "Lateral Fraction (LF)" && item.Key != "Lateral Efficiency (LE)")
+                        spectrumParameter.Items.Add(new ListItem { Text = item.Text, Key = item.Key });
+                spectrumParameter.Items.Add("Lateral Fraction (LF)");
+                spectrumParameter.Items.Add("Lateral Efficiency (LE)");
+                spectrumParameter.SelectedIndex = 0;
+                spectrumDirection.Items.Add("Arrival azimuth");
+                spectrumDirection.Items.Add("Arrival altitude");
+                spectrumDirection.SelectedIndex = 0;
+
+                var splControls = new DynamicLayout { Spacing = new Size(8, 8) };
+                splControls.AddSeparateRow(new Label { Text = "Measurement", VerticalAlignment = VerticalAlignment.Center }, spectrumParameter, null);
+                splControls.AddRow(new Label { Text = "Receiver index", VerticalAlignment = VerticalAlignment.Center }, splReceiver, null);
+                splControls.AddRow(pickSPLReceiver, pickSPLPoint, null);
+                splControls.AddRow(null, exportParameterResults, null);
+                var splLayout = new DynamicLayout { Spacing = new Size(8, 8) };
+                splLayout.Add(splControls, xscale: true);
+                splLayout.Add(spectrumDirection, xscale: true);
+                splLayout.Add(splSummary, xscale: true);
+                splLayout.Add(splView, xscale: true);
+                tabParams.Padding = new Padding(8, 8, 8, 8);
+                tabParams.Content = splLayout;
+                dataTabs.Pages.Add(tabParams);
+                TabOutputModes.Pages.Add(new TabPage { Text = "Data", Content = dataTabs });
+
+                splReceiver.ValueChanged += (sender, args) =>
+                {
+                    splPointWeights = null;
+                    Update_SPL_Graph(sender, args);
+                };
+                pickSPLReceiver.Click += Pick_SPL_Point;
+                pickSPLPoint.Click += Pick_SPL_Point;
+                exportParameterResults.Click += Export_Parameter_Results;
+                spectrumParameter.SelectedIndexChanged += Update_SPL_Graph;
+                spectrumDirection.SelectedIndexChanged += Update_SPL_Graph;
+                SourceList.Update += Update_SPL_Graph;
+                dataTabs.SelectedIndexChanged += Update_SPL_Graph;
+                TabOutputModes.SelectedIndexChanged += Update_SPL_Graph;
+                tabsPrime.SelectedIndexChanged += Update_SPL_Graph;
 
                 //Tab page 4 - T-flip
                 this.tabTflip.Text = "T-Flip";
@@ -705,6 +826,15 @@ namespace Pachyderm_Acoustic
             PachMapReceiver[] Map;
             WaveConduit WC;
             private bool mapPreviewUpdatePending;
+            private uint burnedMapDocument;
+            private Guid[] burnedMapSources = Array.Empty<Guid>();
+            private RCPachTools.BurnedMapProjection burnedMapProjection;
+            private BurnedMapConduit burnedMapPreview;
+            private readonly Button selectMapImage = new Button { Text = "Select Map Image..." };
+            private readonly Button clearMapImage = new Button { Text = "Clear", Enabled = false };
+            private readonly Slider mapOpacity = new Slider { MinValue = 0, MaxValue = 100, Value = 50, Enabled = false };
+            private readonly UITimer mapOpacityTimer = new UITimer { Interval = 0.12 };
+            private bool Map_Preview_Visible => WC?.Enabled == true || burnedMapPreview?.Enabled == true;
             private readonly NumericStepper receiverAltitude = new NumericStepper();
             private readonly NumericStepper receiverAzimuth = new NumericStepper();
             private readonly CheckBox faceSourceCenter = new CheckBox { Checked = true };
@@ -712,11 +842,13 @@ namespace Pachyderm_Acoustic
 
             public void Toggle_Conduits_On(object sender, System.EventArgs e)
             {
-                if (WC != null) WC.Enabled = true;
+                if (WC != null) WC.Enabled = burnedMapPreview == null;
+                if (burnedMapPreview != null) burnedMapPreview.Enabled = true;
             }
             public void Toggle_Conduits_Off(object sender, System.EventArgs e)
             {
                 if (WC != null) WC.Enabled = false;
+                if (burnedMapPreview != null) burnedMapPreview.Enabled = false;
             }
 
             private async void Calculate_Click(object sender, System.EventArgs e)
@@ -738,6 +870,9 @@ namespace Pachyderm_Acoustic
 
                 SourceList.Clear();
                 Map = null;
+                splPointWeights = null;
+                Update_SPL_Graph(sender, e);
+                Clear_Burned_Map_Projection();
                 Update_SEL_Controls();
                 System.Threading.Thread.Sleep(500);
 
@@ -796,13 +931,15 @@ namespace Pachyderm_Acoustic
 
                 Map = new PachMapReceiver[Source.Length];
                 int imageOrder = Image_Sources.Checked == true ? (int)Image_Order.Value : 0;
-                for (int i = 0; i < Source.Length; i++)
+                double increment = Increment.Value * 0.01;
+                var dimensions = Receiver_Dimensions(increment);
+                using (Mesh mesh = Create_Receiver_Mesh(increment, RCPachTools.ModelToMetersScale))
                 {
-                    Source[i].AppendPts(ref P);
-                    Mesh Map_Mesh = Utilities.RCPachTools.Create_Map_Mesh(Rec_Srfs, Utilities.RCPachTools.MetersToModel((double)Increment.Value * 0.01));
-                    Map_Mesh.Vertices.UseDoublePrecisionVertices = true;
-                    Map_Mesh.Transform(Transform.Scale(Point3d.Origin, Utilities.RCPachTools.ModelToMetersScale));
-                    Map[i] = new PachMapReceiver(Utilities.RCPachTools.RhinotoHareMesh(Map_Mesh), Source[i], 1000, (double)Increment.Value * 0.01, Flex_Scene, (double)CO_TIME.Value, Sum_Time.Checked.Value, Disp_Audience.Checked, DirectionalToggle.Checked.Value, Rec_Vertex.Checked, Offset_Mesh.Checked.Value);
+                    for (int i = 0; i < Source.Length; i++)
+                    {
+                        Source[i].AppendPts(ref P);
+                        Map[i] = new PachMapReceiver(RCPachTools.RhinotoHareMesh(mesh), Source[i], 1000, increment, Flex_Scene, CO_TIME.Value, Sum_Time.Checked.Value, Disp_Audience.Checked, DirectionalToggle.Checked.Value, Rec_Vertex.Checked, Offset_Mesh.Checked.Value, dimensions.distance, dimensions.deterministicDistance, dimensions.radius);
+                    }
                 }
 
                 deltaSEL = new double[Source.Length];
@@ -828,7 +965,12 @@ namespace Pachyderm_Acoustic
                         return;
                     }
                     var sourceWaveformLifetime = sourceWaveforms;
-                    Direct_Sound DS = new Direct_Sound(Source[s_id], Map[s_id], PScene, Enumerable.Range(0, Map[s_id].Third_Oct ? 24 : 8).ToArray(), this.Screen_Attenuation.Checked.Value, this.Sum_Time.Checked.Value) { SourceWaveforms = sourceWaveforms };
+                    Direct_Sound DS = new Direct_Sound(Source[s_id], Map[s_id], PScene, Enumerable.Range(0, Map[s_id].Third_Oct ? 24 : 8).ToArray(), this.Screen_Attenuation.Checked.Value, this.Sum_Time.Checked.Value)
+                    {
+                        SourceWaveforms = sourceWaveforms,
+                        ScreenPerimeterLookup = Face_Traversal.Checked,
+                        ScreenThreeDirections = Three_Direction_Search.Checked
+                    };
                     TaskAwaiter<Simulation_Type> TA = RCPachTools.RunSimulation(DS).GetAwaiter();
                     while (!TA.IsCompleted) await Task.Delay(1500);
                     DS = TA.GetResult() as Direct_Sound;
@@ -869,6 +1011,10 @@ namespace Pachyderm_Acoustic
                             Calculate.Enabled = true;
                             return;
                         }
+                    }
+
+                    if (images != null || (dimensions.deterministicDistance.HasValue && dimensions.deterministicDistance.Value != dimensions.distance))
+                    {
                         for (int receiver = 0; receiver < Map[s_id].Count; receiver++)
                             ((PachMapReceiver.Map_Receiver)Map[s_id].Rec_List[receiver]).Direct_Time = Direct_Data.Time(receiver);
                     }
@@ -917,53 +1063,7 @@ namespace Pachyderm_Acoustic
                     }
                     Source[s_id].Lighten();
 
-                    // Cluster members retain their Rhino source indices. The map has one result per cluster.
-                    try
-                    {
-                        IEnumerable<Source> members = Source[s_id] is SourceCluster sourceCluster
-                            ? (IEnumerable<Source>)sourceCluster.Sources : new[] { Source[s_id] };
-                        double passRate = 0;
-                        foreach (Source member in members)
-                        {
-                            var rhObj = sourceDoc.Objects.Find(sourceIds[member.Source_ID()]);
-                            var geometry = rhObj?.Geometry;
-                            string storedRate = geometry?.GetUserString("PassesPerHour") ?? rhObj?.Attributes.GetUserString("PassesPerHour");
-                            bool fhwaTraffic = member is LineSource &&
-                                (geometry?.GetUserString("SourceType") ?? string.Empty).StartsWith("Traffic (FHWA)", StringComparison.Ordinal);
-                            if (!double.TryParse(storedRate, NumberStyles.Float, CultureInfo.InvariantCulture, out double memberRate))
-                                double.TryParse(storedRate, NumberStyles.Float, CultureInfo.CurrentCulture, out memberRate);
-                            if (fhwaTraffic)
-                            {
-                                if (double.TryParse(geometry.GetUserString("Velocity"), out double velocity))
-                                    velocity_mps[s_id] = velocity / 3.6;
-                                if (!(memberRate > 0 && double.IsFinite(memberRate)))
-                                {
-                                    memberRate = (int)double.Parse(geometry.GetUserString("Automobiles")) +
-                                        (int)double.Parse(geometry.GetUserString("Medium_Trucks")) +
-                                        (int)double.Parse(geometry.GetUserString("Heavy_Trucks")) +
-                                        (int)double.Parse(geometry.GetUserString("Buses")) +
-                                        (int)double.Parse(geometry.GetUserString("Motorcycles"));
-                                }
-                            }
-
-                            if (!(memberRate > 0 && double.IsFinite(memberRate)) || (passRate > 0 && passRate != memberRate))
-                            {
-                                passRate = 0;
-                                break;
-                            }
-                            passRate = memberRate;
-                        }
-                        if (passRate > 0)
-                        {
-                            deltaSEL[s_id] = AcousticalMath.Est_SEL_from_Leq(0, passRate, 3600);
-                            selAvailable[s_id] = true;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Rhino.RhinoApp.WriteLine($"SEL pass-rate capture error (source {s_id}): {ex.Message}");
-                    }
-
+                    Capture_SEL_Source(sourceDoc, sourceIds, Source[s_id], s_id);
                 }
 
                 if (Map == null || Map.Length == 0)
@@ -991,6 +1091,7 @@ namespace Pachyderm_Acoustic
                 color_control.Invalidate();
                 //Commit_Param_Bounds();
                 Calculate.Enabled = true;
+                Update_SPL_Graph(sender, e);
             }
 
             private double CutOffLength()
@@ -1018,14 +1119,18 @@ namespace Pachyderm_Acoustic
                 }
 
                 Rec_Srfs = B_Temp.ToArray();
-                
+                receiverDocument = Rhino.RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0;
+                receiverPreviewTopology = null;
+
                 if (Rec_Srfs.Length > 0)
                 {
                     Select_Map.Text = "Select Mapping Surface: Complete";
+                    Show_Receiver_Setup(sender, e);
                 }
                 else
                 {
                     Select_Map.Text = "Select Mapping Surface";
+                    Update_Receiver_Preview(this, EventArgs.Empty);
                 }
             }
 
@@ -1058,7 +1163,8 @@ namespace Pachyderm_Acoustic
             double Current_EMin = 0;
             //Pach_Graphics.colorscale c_scale;
 
-            private double[] Map_Parameter_Values(string metric, int band, List<int> srcIds, out double min, out double max)
+            private double[] Map_Parameter_Values(string metric, int band, List<int> srcIds, out double min, out double max,
+                IReadOnlyList<int> receivers = null, IReadOnlyList<double> directionWeights = null, bool? arrivalAltitude = null)
             {
                 min = max = 0;
                 double[] values = null;
@@ -1069,51 +1175,51 @@ namespace Pachyderm_Acoustic
                         min = Current_SPLMin; max = Current_SPLMax;
                         break;
                     case "Sound Pressure Level (A-weighted)":
-                        values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_SPLA_Map(Map, null, srcIds, Coherent.Checked);
                         min = Current_SPLAMin; max = Current_SPLAMax;
                         break;
                     case "Sound Pressure Level (C-weighted)":
-                        values = PachMapReceiver.Get_SPLC_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_SPLC_Map(Map, null, srcIds, Coherent.Checked);
                         min = Current_SPLCMin; max = Current_SPLCMax;
                         break;
                     case "Sound Exposure Level":
-                        values = PachMapReceiver.Get_SPL_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, band, srcIds, Coherent.Checked, ZeroAtDirect.Checked, deltaSEL);
+                        values = PachMapReceiver.Get_SPL_Map(Map, null, band, srcIds, Coherent.Checked, false, deltaSEL);
                         min = Current_SPLMin; max = Current_SPLMax;
                         break;
                     case "Sound Exposure Level (A-weighted)":
-                        values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, srcIds, Coherent.Checked, deltaSEL);
+                        values = PachMapReceiver.Get_SPLA_Map(Map, null, srcIds, Coherent.Checked, deltaSEL);
                         min = Current_SPLAMin; max = Current_SPLAMax;
                         break;
                     case "Reverberation Time (T-15)":
-                        values = PachMapReceiver.Get_RT_Map(Map, 15, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_RT_Map(Map, 15, band, srcIds, Coherent.Checked, receivers);
                         min = Current_RTMin; max = Current_RTMax;
                         break;
                     case "Reverberation Time (T-30)":
-                        values = PachMapReceiver.Get_RT_Map(Map, 30, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_RT_Map(Map, 30, band, srcIds, Coherent.Checked, receivers);
                         min = Current_RTMin; max = Current_RTMax;
                         break;
                     case "Early Decay Time (EDT)":
-                        values = PachMapReceiver.Get_EDT_Map(Map, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_EDT_Map(Map, band, srcIds, Coherent.Checked, receivers);
                         min = Current_EDTMin; max = Current_EDTMax;
                         break;
                     case "Clarity (C-50)":
-                        values = PachMapReceiver.Get_Clarity_Map(Map, 50, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_Clarity_Map(Map, 50, band, srcIds, Coherent.Checked, receivers);
                         min = Current_C50Min; max = Current_C50Max;
                         break;
                     case "Clarity (C-80)":
-                        values = PachMapReceiver.Get_Clarity_Map(Map, 80, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_Clarity_Map(Map, 80, band, srcIds, Coherent.Checked, receivers);
                         min = Current_CMin; max = Current_CMax;
                         break;
                     case "Lateral Fraction (LF)":
-                        values = PachMapReceiver.Get_Lateral_Map(Map, band, srcIds, Coherent.Checked, true, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
+                        values = PachMapReceiver.Get_Lateral_Map(Map, band, srcIds, Coherent.Checked, true, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value, receivers);
                         min = Current_LFMin; max = Current_LFMax;
                         break;
                     case "Lateral Efficiency (LE)":
-                        values = PachMapReceiver.Get_Lateral_Map(Map, band, srcIds, Coherent.Checked, false, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
+                        values = PachMapReceiver.Get_Lateral_Map(Map, band, srcIds, Coherent.Checked, false, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value, receivers);
                         min = Current_LEMin; max = Current_LEMax;
                         break;
                     case "Definition (D-50)":
-                        values = PachMapReceiver.Get_Definition_Map(Map, band, srcIds, Coherent.Checked);
+                        values = PachMapReceiver.Get_Definition_Map(Map, band, srcIds, Coherent.Checked, receivers);
                         min = Current_DMin; max = Current_DMax;
                         break;
                     case "Strength/Loudness (G)":
@@ -1135,11 +1241,11 @@ namespace Pachyderm_Acoustic
                             for (int i = 0; i < Map[0].SWL.Length; i++) SWL += Math.Pow(10, Map[gSrc].SWL[i] / 10);
                             SWL = 10 * Math.Log10(SWL);
                         }
-                        values = PachMapReceiver.Get_G_Map(Map, oct, SWL, gSrc, Coherent.Checked);
+                        values = PachMapReceiver.Get_G_Map(Map, oct, SWL, gSrc, Coherent.Checked, receivers);
                         min = Current_GMin; max = Current_GMax;
                         break;
                     case "Percent who perceive echoes (EK)":
-                        values = PachMapReceiver.Get_EchoCritPercent_Map(Map, band, srcIds);
+                        values = PachMapReceiver.Get_EchoCritPercent_Map(Map, band, srcIds, receivers);
                         if (values == null)
                         {
                             Rhino.RhinoApp.WriteLine("EK requires a single receiver bank.");
@@ -1167,17 +1273,24 @@ namespace Pachyderm_Acoustic
                         break;
                     case "Directionality":
                         if (srcIds.Any(source => !Map[source].Directional)) return null;
-                        Hare.Geometry.Vector[] directions = PachMapReceiver.Get_Directional_Map(Map, new double[] { Start_Time_Control.Value, End_Time_Control.Value }, band, srcIds);
+                        Hare.Geometry.Vector[] directions = PachMapReceiver.Get_Directional_Map(Map, new double[] { Start_Time_Control.Value, End_Time_Control.Value }, band, srcIds, receivers);
+                        if (directionWeights != null)
+                        {
+                            var direction = new Hare.Geometry.Vector();
+                            for (int i = 0; i < directions.Length; i++) direction += directions[i] * directionWeights[i];
+                            directions = new[] { direction };
+                        }
+                        bool useAltitude = arrivalAltitude ?? (distributionDirection.SelectedIndex == 1);
                         values = new double[directions.Length];
                         for (int receiver = 0; receiver < directions.Length; receiver++)
                         {
                             if (directions[receiver].Length() < 1E-12) { values[receiver] = double.NaN; continue; }
                             double altitude, azimuth;
                             PachTools.World_Angles(new Hare.Geometry.Point(-directions[receiver].dx, -directions[receiver].dy, -directions[receiver].dz), new Hare.Geometry.Point(), true, out altitude, out azimuth);
-                            values[receiver] = distributionDirection.SelectedIndex == 1 ? altitude : azimuth;
+                            values[receiver] = useAltitude ? altitude : azimuth;
                         }
-                        min = distributionDirection.SelectedIndex == 1 ? -90 : 0;
-                        max = distributionDirection.SelectedIndex == 1 ? 90 : 360;
+                        min = useAltitude ? -90 : 0;
+                        max = useAltitude ? 90 : 360;
                         break;
                     default:
                         Rhino.RhinoApp.WriteLine("Unsupported map parameter.");
@@ -1188,6 +1301,9 @@ namespace Pachyderm_Acoustic
 
             public void Create_Contours()
             {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                if (doc == null) return;
+
                 if (Map == null)
                 {
                     Rhino.RhinoApp.WriteLine("No map data available.");
@@ -1233,6 +1349,10 @@ namespace Pachyderm_Acoustic
                 double[] levels = new double[nLevels];
                 for (int i = 0; i < nLevels; i++) levels[i] = min + (step * i);
 
+                Map[0].Repair_Map_Values(values);
+
+                var offset = new Vector3d(0, 0, 0.2 / RCPachTools.GetModelToMetersScale(doc));
+                var contourIds = new List<Guid>();
                 int added = 0;
                 for (int li = 0; li < levels.Length; li++)
                 {
@@ -1248,16 +1368,19 @@ namespace Pachyderm_Acoustic
                         double cx = 0, cy = 0, cz = 0;
                         foreach (var hp in poly)
                         {
-                            pline.Add(Utilities.RCPachTools.HarePointToModel(hp));
+                            pline.Add(RCPachTools.HarePointToModel(hp, doc) + offset);
                             cx += hp.x; cy += hp.y; cz += hp.z;
                         }
 
                         if (pline.Count >= 2)
                         {
-                            Rhino.RhinoDoc.ActiveDoc.Objects.AddPolyline(pline);
+                            Guid polylineId = doc.Objects.AddPolyline(pline);
+                            if (polylineId == Guid.Empty) continue;
+                            contourIds.Add(polylineId);
                             double inv = 1.0 / poly.Count;
-                            Rhino.Geometry.Point3d center = Utilities.RCPachTools.HarePointToModel(new Hare.Geometry.Point(cx * inv, cy * inv, cz * inv));
-                            Rhino.RhinoDoc.ActiveDoc.Objects.AddTextDot($"{level:0.###}", center);
+                            Rhino.Geometry.Point3d center = RCPachTools.HarePointToModel(new Hare.Geometry.Point(cx * inv, cy * inv, cz * inv), doc) + offset;
+                            Guid labelId = doc.Objects.AddTextDot($"{level:0.###}", center);
+                            if (labelId != Guid.Empty) contourIds.Add(labelId);
                             added++;
                         }
                     }
@@ -1269,7 +1392,8 @@ namespace Pachyderm_Acoustic
                     return;
                 }
 
-                Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
+                if (doc.Groups.Add(contourIds) < 0) Rhino.RhinoApp.WriteLine("Could not group the inserted contours.");
+                doc.Views.Redraw();
                 Rhino.RhinoApp.WriteLine($"Added {added} contour polylines.");
             }
 
@@ -1282,50 +1406,22 @@ namespace Pachyderm_Acoustic
 
                 if (srclist.Count == 0)
                 {
-                    WC.Populate(new Mesh());
+                    Show_Map_Colors(null);
                     return;
                 }
-                Mesh Mesh_Map = new Mesh();
+                Eto.Drawing.Color[] meshColors = null;
                 switch (Parameter_Selection.SelectedKey as string)
                 {
                     case "Sound Pressure Level":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                        }
-                        break;
                     case "Sound Pressure Level (A-weighted)":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                        }
-                        break;
                     case "Sound Pressure Level (C-weighted)":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPLC_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLCMin, Current_SPLCMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                        }
-                        break;
                     case "Sound Exposure Level":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked, deltaSEL);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                        }
-                        break;
                     case "Sound Exposure Level (A-weighted)":
                         if (Map != null)
                         {
-                            double[] Values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked, deltaSEL);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            double[] Values = Map_Parameter_Values(Parameter_Selection.SelectedKey, color_control.Octave.SelectedIndex, srclist, out double min, out double max);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { min, max }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Directionality":
@@ -1334,24 +1430,24 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_EDT_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_EDTMin, Current_EDTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_EDTMin, Current_EDTMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Reverberation Time (T-15)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_RT_Map(Map, 15, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Reverberation Time (T-30)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_RT_Map(Map, 30, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Speech Transmission Index - 2003":
@@ -1376,8 +1472,8 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 0, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_STI1Min, Current_STI1Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_STI1Min, Current_STI1Max }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Speech Transmission Index - Male":
@@ -1402,8 +1498,8 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 1, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_STI2Min, Current_STI2Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_STI2Min, Current_STI2Max }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Speech Transmission Index - Female":
@@ -1429,48 +1525,48 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 2, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_STI3Min, Current_STI3Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_STI3Min, Current_STI3Max }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Clarity (C-50)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Clarity_Map(Map, 50, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_C50Min, Current_C50Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_C50Min, Current_C50Max }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Clarity (C-80)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Clarity_Map(Map, 80, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_CMin, Current_CMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_CMin, Current_CMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Lateral Fraction (LF)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Lateral_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, true, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_LFMin, Current_LFMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_LFMin, Current_LFMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Lateral Efficiency (LE)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Lateral_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, false, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_LEMin, Current_LEMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_LEMin, Current_LEMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Definition (D-50)":
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Definition_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_DMin, Current_DMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_DMin, Current_DMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Strength/Loudness (G)":
@@ -1492,8 +1588,8 @@ namespace Pachyderm_Acoustic
                                 SWL = 10 * Math.Log10(SWL);
                             }
                             double[] Values = PachMapReceiver.Get_G_Map(Map, oct, SWL, SrcID, Coherent.Checked);//, G_Ref_Energy[PachTools.OctaveStr2Int(Octave.Text)]
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_GMin, Current_GMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_GMin, Current_GMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     case "Percent who perceive echoes (EK)":
@@ -1501,8 +1597,8 @@ namespace Pachyderm_Acoustic
                         {
                             double[] Values = PachMapReceiver.Get_EchoCritPercent_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources());
                             if (Values == null) return;
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_EMin, Current_EMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_EMin, Current_EMax }, color_control.Scale);
+                            meshColors = C;
                         }
                         break;
                     default:
@@ -1510,65 +1606,53 @@ namespace Pachyderm_Acoustic
                         break;
                 }
 
-                WC.Populate(Mesh_Map);
+                Show_Map_Colors(meshColors);
             }
             public void Create_Map(bool PlotNumbers)
             {
-                WC.Enabled = false;
+                Toggle_Conduits_Off(this, EventArgs.Empty);
+                Clear_Burned_Map_Preview();
+                Create_Map(PlotNumbers, C =>
+                {
+                    var doc = Rhino.RhinoDoc.ActiveDoc;
+                    if (doc == null) return;
+                    try
+                    {
+                        var projection = Get_Burned_Map_Projection(doc);
+                        if (projection != null)
+                        {
+                            using var colorAtlas = projection.ColorAtlas(C);
+                            RCPachTools.AddBurnedMap(doc, projection.Mesh, projection.ImageAtlas, colorAtlas, mapOpacity.Value);
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Rhino.RhinoApp.WriteLine($"Map image could not be plotted: {ex.Message}");
+                    }
+
+                    using Mesh Mesh_Map = RCPachTools.PlotMesh(Map, C);
+                    if (Mesh_Map != null) doc.Objects.AddMesh(Mesh_Map);
+                });
+            }
+
+            private void Create_Map(bool PlotNumbers, Action<Eto.Drawing.Color[]> plot)
+            {
                 List<int> srclist = SourceList.SelectedSources();
 
                 if (srclist.Count == 0) return;
-                Mesh Mesh_Map;
                 switch (Parameter_Selection.SelectedKey as string)
                 {
                     case "Sound Pressure Level":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
-                            if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
-                        }
-                        break;
                     case "Sound Pressure Level (A-weighted)":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
-                            if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
-                        }
-                        break;
                     case "Sound Pressure Level (C-weighted)":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPLC_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLCMin, Current_SPLCMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
-                            if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
-                        }
-                        break;
                     case "Sound Exposure Level":
-                        if (Map != null)
-                        {
-                            double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked, deltaSEL);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
-                            if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
-
-                        }
-                        break;
                     case "Sound Exposure Level (A-weighted)":
                         if (Map != null)
                         {
-                            double[] Values = PachMapReceiver.Get_SPLA_Map(Map, new double[] { (double)End_Time_Control.Value, (double)Start_Time_Control.Value }, SourceList.SelectedSources(), Coherent.Checked, deltaSEL);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            double[] Values = Map_Parameter_Values(Parameter_Selection.SelectedKey, color_control.Octave.SelectedIndex, srclist, out double min, out double max);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { min, max }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
                         }
                         break;
@@ -1586,9 +1670,8 @@ namespace Pachyderm_Acoustic
 
                                 for (int i = 0; i < Values.Length; i++) Values[i] = AcousticalMath.SPL_Intensity(Values[i]);
                             }
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
                         }
                         break;
@@ -1606,9 +1689,8 @@ namespace Pachyderm_Acoustic
 
                                 for (int i = 0; i < Values.Length; i++) Values[i] = AcousticalMath.SPL_Intensity(Values[i]);
                             }
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_SPLAMin, Current_SPLAMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
                         }
                         break;
@@ -1622,9 +1704,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_EDT_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_EDTMin, Current_EDTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_EDTMin, Current_EDTMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1632,9 +1713,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_RT_Map(Map, 15, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1642,9 +1722,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_RT_Map(Map, 30, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_RTMin, Current_RTMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1670,9 +1749,8 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 0, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_STI1Min, Current_STI1Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_STI1Min, Current_STI1Max }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         } 
                         break;
@@ -1698,9 +1776,8 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 1, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_STI2Min, Current_STI2Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_STI2Min, Current_STI2Max }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1727,9 +1804,8 @@ namespace Pachyderm_Acoustic
                             }
 
                             double[] Values = PachMapReceiver.Get_STI_Map(Map, Noise, SourceList.SelectedSources(), 2, Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] {Current_STI3Min, Current_STI3Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] {Current_STI3Min, Current_STI3Max }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1737,9 +1813,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Clarity_Map(Map, 50, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_C50Min, Current_C50Max }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_C50Min, Current_C50Max }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1747,9 +1822,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Clarity_Map(Map, 80, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_CMin, Current_CMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_CMin, Current_CMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1757,9 +1831,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Lateral_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, true, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_LFMin, Current_LFMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_LFMin, Current_LFMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1767,9 +1840,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Lateral_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, false, receiverAltitude.Value, receiverAzimuth.Value, faceSourceCenter.Checked.Value);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_LEMin, Current_LEMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_LEMin, Current_LEMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 2);
                         }
                         break;
@@ -1777,9 +1849,8 @@ namespace Pachyderm_Acoustic
                         if (Map != null)
                         {
                             double[] Values = PachMapReceiver.Get_Definition_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked);
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_DMin, Current_DMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_DMin, Current_DMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
                         }
                         break;
@@ -1802,9 +1873,8 @@ namespace Pachyderm_Acoustic
                                 SWL = 10 * Math.Log10(SWL);
                             }
                             double[] Values = PachMapReceiver.Get_G_Map(Map, oct, SWL, SrcID, Coherent.Checked);//, G_Ref_Energy[PachTools.OctaveStr2Int(Octave.Text)]
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_GMin, Current_GMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_GMin, Current_GMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values, 1);
                         }
                         break;
@@ -1813,9 +1883,8 @@ namespace Pachyderm_Acoustic
                         {
                             double[] Values = PachMapReceiver.Get_EchoCritPercent_Map(Map, color_control.Octave.SelectedIndex, SourceList.SelectedSources());
                             if (Values == null) return;
-                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Values, new double[] { Current_EMin, Current_EMax }, color_control.Scale);
-                            Mesh_Map = Utilities.RCPachTools.PlotMesh(Map, C);
-                            if (Mesh_Map != null) Rhino.RhinoDoc.ActiveDoc.Objects.AddMesh(Mesh_Map);
+                            Eto.Drawing.Color[] C = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_EMin, Current_EMax }, color_control.Scale);
+                            plot(C);
                             if (PlotNumbers) Utilities.RCPachTools.PlotMapValues(Map, Values);
                         }
                         break;
@@ -1905,7 +1974,7 @@ namespace Pachyderm_Acoustic
 
             private void Preview_Map_Click(object sender, EventArgs e)
             {
-                if (WC != null && WC.Enabled) WC.Enabled = false;
+                if (Map_Preview_Visible) Toggle_Conduits_Off(this, EventArgs.Empty);
                 else Show_Conduit_Map(false);
                 Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
             }
@@ -1914,13 +1983,13 @@ namespace Pachyderm_Acoustic
             {
                 bool refreshGraph = Graph_Type.SelectedIndex == 8 || Graph_Type.SelectedIndex >= 2 &&
                     (sender == receiverAltitude || sender == receiverAzimuth || sender == faceSourceCenter);
-                if (Map == null || mapPreviewUpdatePending || !refreshGraph && (WC == null || !WC.Enabled)) return;
+                if (Map == null || mapPreviewUpdatePending || !refreshGraph && !Map_Preview_Visible) return;
                 mapPreviewUpdatePending = true;
                 Application.Instance.AsyncInvoke(() =>
                 {
                     mapPreviewUpdatePending = false;
                     if (refreshGraph) Update_Graph(sender, e);
-                    if (WC == null || !WC.Enabled || Map == null || color_control.Octave.SelectedIndex < 0) return;
+                    if (!Map_Preview_Visible || Map == null || color_control.Octave.SelectedIndex < 0) return;
                     Show_Conduit_Map(false);
                     Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
                 });
@@ -1932,10 +2001,245 @@ namespace Pachyderm_Acoustic
                 Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
             }
 
+            private void Select_Burned_Map_Click(object sender, EventArgs e)
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                if (doc == null) return;
+
+                bool refresh = Map_Preview_Visible;
+                if (refresh)
+                {
+                    Toggle_Conduits_Off(this, EventArgs.Empty);
+                    doc.Views.Redraw();
+                }
+
+                try
+                {
+                    using var picker = new Rhino.Input.Custom.GetObject { GroupSelect = true, SubObjectSelect = false };
+                    picker.SetCommandPrompt("Select textured map meshes or groups, then press Enter");
+                    picker.SetCustomGeometryFilter((obj, geometry, component) => geometry is Mesh || obj.Attributes.GroupCount > 0);
+                    if (picker.GetMultiple(1, 0) != Rhino.Input.GetResult.Object) return;
+
+                    var selected = new List<Rhino.DocObjects.RhinoObject>();
+                    var groups = new HashSet<int>();
+                    for (int i = 0; i < picker.ObjectCount; i++)
+                    {
+                        using var reference = picker.Object(i);
+                        var obj = reference.Object();
+                        if (obj == null) continue;
+                        selected.Add(obj);
+                        var memberships = obj.Attributes.GetGroupList();
+                        if (memberships != null) groups.UnionWith(memberships);
+                    }
+                    foreach (int group in groups)
+                    {
+                        var members = doc.Groups.GroupMembers(group);
+                        if (members != null) selected.AddRange(members);
+                    }
+
+                    var meshes = selected.Where(obj => obj != null && !obj.IsDeleted && obj.Geometry is Mesh)
+                        .DistinctBy(obj => obj.Id).ToArray();
+                    var sources = new List<Guid>(meshes.Length);
+                    foreach (var mesh in meshes)
+                    {
+                        var source = RCPachTools.MapImageSource.FromObject(mesh);
+                        using var image = source.Filename == null ? null : SKCodec.Create(source.Filename);
+                        if (image != null) sources.Add(mesh.Id);
+                    }
+                    if (sources.Count == 0)
+                    {
+                        MessageBox.Show("The selection has no meshes with a readable bitmap image. It was not used.", "Map Image");
+                        return;
+                    }
+                    if (sources.Count < meshes.Length)
+                        MessageBox.Show($"{meshes.Length - sources.Count} selected meshes had no readable bitmap image and were not used.", "Map Image");
+
+                    Set_Burned_Map_Sources(doc, sources.ToArray(), refresh);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"The selection was not used. {ex.Message}", "Map Image");
+                }
+                finally
+                {
+                    if (refresh && !Map_Preview_Visible) Toggle_Conduits_On(this, EventArgs.Empty);
+                    doc.Views.Redraw();
+                }
+            }
+
+            private void Set_Burned_Map_Sources(Rhino.RhinoDoc doc, Guid[] sources, bool refresh)
+            {
+                uint document = doc?.RuntimeSerialNumber ?? 0;
+                if (burnedMapDocument != document || !burnedMapSources.SequenceEqual(sources))
+                    Clear_Burned_Map_Projection();
+
+                burnedMapDocument = document;
+                burnedMapSources = sources;
+                bool hasImage = sources.Length > 0;
+                selectMapImage.Text = hasImage ? $"Change Map Image ({sources.Length})" : "Select Map Image...";
+                clearMapImage.Enabled = mapOpacity.Enabled = hasImage;
+                if (refresh && doc != null)
+                {
+                    Show_Conduit_Map(false);
+                    doc.Views.Redraw();
+                }
+            }
+
+            private RCPachTools.BurnedMapProjection Get_Burned_Map_Projection(Rhino.RhinoDoc doc)
+            {
+                if (doc == null || burnedMapDocument != doc.RuntimeSerialNumber || burnedMapSources.Length == 0) return null;
+
+                var sources = burnedMapSources.Select(id => doc.Objects.FindId(id))
+                    .Where(obj => obj != null && !obj.IsDeleted && obj.Geometry is Mesh).ToArray();
+                if (sources.Length == 0)
+                {
+                    Clear_Burned_Map_Projection();
+                    return null;
+                }
+
+                var projection = RCPachTools.PlotMeshTextured(Map[0], sources, burnedMapProjection);
+                if (!ReferenceEquals(burnedMapProjection, projection))
+                {
+                    Clear_Burned_Map_Projection();
+                    burnedMapProjection = projection;
+                }
+                return projection;
+            }
+
+            private void Clear_Burned_Map_Preview()
+            {
+                burnedMapPreview?.Dispose();
+                burnedMapPreview = null;
+            }
+
+            private void Clear_Burned_Map_Projection()
+            {
+                Clear_Burned_Map_Preview();
+                burnedMapProjection?.Dispose();
+                burnedMapProjection = null;
+            }
+
+            private void Show_Map_Colors(Eto.Drawing.Color[] colors)
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                try
+                {
+                    var projection = colors == null ? null : Get_Burned_Map_Projection(doc);
+                    if (projection != null)
+                    {
+                        burnedMapPreview ??= new BurnedMapConduit(doc.RuntimeSerialNumber, projection);
+                        burnedMapPreview.Set_Colors(colors, mapOpacity.Value);
+                        Toggle_Conduits_On(this, EventArgs.Empty);
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Rhino.RhinoApp.WriteLine($"Map image could not be previewed: {ex.Message}");
+                }
+
+                Clear_Burned_Map_Preview();
+                WC.Populate(colors == null ? new Mesh() : RCPachTools.PlotMesh(Map, colors));
+            }
+
+            private void Update_Burned_Map_Opacity(object sender, EventArgs e)
+            {
+                mapOpacityTimer.Stop();
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                if (burnedMapPreview?.Enabled != true || doc?.RuntimeSerialNumber != burnedMapDocument) return;
+
+                try
+                {
+                    burnedMapPreview.Set_Opacity(mapOpacity.Value);
+                    doc.Views.Redraw();
+                }
+                catch (Exception ex)
+                {
+                    Rhino.RhinoApp.WriteLine($"Map opacity could not be updated: {ex.Message}");
+                }
+            }
+
+            private sealed class BurnedMapConduit : DisplayConduit, IDisposable
+            {
+                private readonly uint document;
+                private readonly RCPachTools.BurnedMapProjection projection;
+                private readonly DisplayMaterial material = new DisplayMaterial(System.Drawing.Color.White) { IsTwoSided = true };
+                private SKBitmap colorAtlas;
+                private string texturePath;
+                private int opacity = -1;
+
+                public BurnedMapConduit(uint document, RCPachTools.BurnedMapProjection projection)
+                {
+                    this.document = document;
+                    this.projection = projection;
+                    SetObjectIdFilter(projection.SourcesUsed);
+                }
+
+                public void Set_Colors(Eto.Drawing.Color[] colors, int value)
+                {
+                    var atlas = projection.ColorAtlas(colors);
+                    try { Update_Texture(atlas, value); }
+                    catch { atlas.Dispose(); throw; }
+
+                    colorAtlas?.Dispose();
+                    colorAtlas = atlas;
+                }
+
+                public void Set_Opacity(int value)
+                {
+                    if (colorAtlas != null && opacity != value) Update_Texture(colorAtlas, value);
+                }
+
+                private void Update_Texture(SKBitmap atlas, int value)
+                {
+                    string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"PachydermMap_{Guid.NewGuid():N}.png");
+                    try
+                    {
+                        RCPachTools.WriteMapTexture(projection.ImageAtlas, atlas, value, path);
+                        if (!material.SetBitmapTexture(path, true)) throw new InvalidOperationException("Rhino could not display the map texture.");
+                    }
+                    catch
+                    {
+                        Delete_Texture(path);
+                        throw;
+                    }
+                    Delete_Texture(texturePath);
+                    texturePath = path;
+                    opacity = value;
+                }
+
+                private static void Delete_Texture(string path)
+                {
+                    if (path == null) return;
+                    try { System.IO.File.Delete(path); }
+                    catch (System.IO.IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+
+                protected override void ObjectCulling(CullObjectEventArgs e)
+                {
+                    if (e.RhinoDoc?.RuntimeSerialNumber == document) e.CullObject = true;
+                }
+
+                protected override void PostDrawObjects(DrawEventArgs e)
+                {
+                    if (e.RhinoDoc?.RuntimeSerialNumber == document)
+                        e.Display.DrawMeshShaded(projection.Mesh, material);
+                }
+
+                public void Dispose()
+                {
+                    Enabled = false;
+                    colorAtlas?.Dispose();
+                    material.Dispose();
+                    Delete_Texture(texturePath);
+                }
+            }
+
+
             private void Plot_Contours_Click(object sender, EventArgs e)
             {
                 Create_Contours();
-                Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
             }
 
             private void Plot_Values_Click(object sender, EventArgs e)
@@ -1969,8 +2273,80 @@ namespace Pachyderm_Acoustic
                 if (of.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
                 {
                     PachMapReceiver[] RT_IN = new PachMapReceiver[0];
-                    if (!Utilities.FileIO.Read_pachm(of.FileName,ref RT_IN)) return;
+                    var doc = Rhino.RhinoDoc.ActiveDoc;
+                    if (!Utilities.FileIO.Read_pachm(of.FileName, ref RT_IN, out bool sourcePowerStored)) return;
                     SetSims(RT_IN);
+                    if (doc == null || !Map.Any(map => map.Src != null)) return;
+
+                    try
+                    {
+                        var settings = new Rhino.DocObjects.ObjectEnumeratorSettings
+                        {
+                            ObjectTypeFilter = Rhino.DocObjects.ObjectType.Point | Rhino.DocObjects.ObjectType.Curve,
+                            NormalObjects = true, HiddenObjects = true, LockedObjects = true
+                        };
+                        Guid[] sourceIds = doc.Objects.GetObjectList(settings)
+                            .Where(obj => obj.Name == "Acoustical Source" && obj.Geometry != null).Select(obj => obj.Id).ToArray();
+                        if (sourceIds.Length == 0 || !PachydermAc_PlugIn.Instance.Source(out Source[] candidates,
+                            Map[0].Third_Oct, 4, doc, sourceIds)) return;
+
+                        bool SameSpectrum(double[] power, double[] saved)
+                        {
+                            return power.Length == saved.Length && power.Zip(saved,
+                                (current, level) => current == level || Math.Abs(current - level) <= 0.05).All(close => close);
+                        }
+
+                        var matches = new int[Map.Length];
+                        Array.Fill(matches, -1);
+                        var mapMatches = new int[Map.Length];
+                        var candidateMatches = new int[candidates.Length];
+                        double tolerance = Math.Clamp(doc.ModelAbsoluteTolerance * RCPachTools.GetModelToMetersScale(doc), 1e-6, 0.001);
+                        for (int i = 0; i < Map.Length; i++)
+                        {
+                            var map = Map[i];
+                            if (map.Src == null) continue;
+                            // Line origins can be zero and cluster origins are averages. Require a saved spectrum for both.
+                            if (!sourcePowerStored && (map.SrcType == "Line Source" || map.SrcType == "Cluster")) continue;
+
+                            for (int j = 0; j < candidates.Length; j++)
+                            {
+                                var candidate = candidates[j];
+                                if (candidate == null || map.SrcType != candidate.Type() || !((map.Src - candidate.Origin).Length() <= tolerance)) continue;
+                                if (sourcePowerStored && !SameSpectrum(candidate.SWL(), map.SWL))
+                                {
+                                    if (candidate is not SourceCluster cluster || cluster.CoherentSpeakers ||
+                                        !cluster.Sources.Any(source => source is LineSource)) continue;
+
+                                    // Older line-cluster maps saved the loudest member in each band.
+                                    double[] legacy = AcousticalMath.ConvertBandEnergy(Enumerable.Repeat(1E-12, 8).ToArray(), map.Third_Oct);
+                                    foreach (var member in cluster.Sources)
+                                        for (int band = 0; band < legacy.Length; band++)
+                                            legacy[band] = Math.Max(legacy[band], member.SoundPower[band]);
+                                    if (!SameSpectrum(legacy.Select(power => 10 * Math.Log10(power / 1E-12)).ToArray(), map.SWL)) continue;
+                                }
+
+                                matches[i] = j;
+                                mapMatches[i]++;
+                                candidateMatches[j]++;
+                            }
+                        }
+
+                        deltaSEL = new double[Map.Length];
+                        selAvailable = new bool[Map.Length];
+                        velocity_mps = new double[Map.Length];
+                        for (int i = 0; i < Map.Length; i++)
+                        {
+                            if (mapMatches[i] == 1 && candidateMatches[matches[i]] == 1)
+                                Capture_SEL_Source(doc, sourceIds, candidates[matches[i]], i);
+                        }
+                        Update_SEL_Controls();
+                        int restored = selAvailable.Count(available => available);
+                        if (restored > 0) Rhino.RhinoApp.WriteLine($"Restored SEL pass rates for {restored} of {Map.Length} map sources from the Rhino document.");
+                    }
+                    catch (Exception ex)
+                    {
+                        Rhino.RhinoApp.WriteLine($"The map opened, but SEL source matching could not finish: {ex.Message}");
+                    }
                 }
             }
 
@@ -1982,13 +2358,17 @@ namespace Pachyderm_Acoustic
                 if (!Calculate.Enabled) throw new InvalidOperationException("Wait for the active mapping calculation to finish.");
 
                 Map = maps;
+                splPointWeights = null;
+                Clear_Burned_Map_Projection();
                 deltaSEL = null;
                 selAvailable = null;
+                velocity_mps = null;
                 SourceList.Clear();
                 Update_SEL_Controls();
                 UpdateResultBands();
                 SourceList.Populate(null, null, Map);
                 WC = new WaveConduit(color_control.Scale, new double[] { Current_SPLMin, Current_SPLMax });
+                Update_SPL_Graph(this, EventArgs.Empty);
             }
 
             private void Parameter_Selection_SelectedIndexChanged(object sender, EventArgs e)
@@ -2199,6 +2579,331 @@ namespace Pachyderm_Acoustic
                 }
             }
 
+            private void Pick_SPL_Point(object sender, EventArgs e)
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                var map = Map?.FirstOrDefault();
+                if (doc == null || map?.MapMesh() == null || !Calculate.Enabled) return;
+
+                try
+                {
+                    var topology = map.MapMesh();
+                    using var mesh = RCPachTools.HareMeshToModel(topology, true);
+                    if (sender == pickSPLReceiver)
+                    {
+                        using var picker = new Rhino.Input.Custom.GetPoint();
+                        picker.SetCommandPrompt("Pick a location on the map to query a grid receiver");
+                        if (!picker.Constrain(mesh, false)) return;
+                        picker.DynamicDraw += (s, args) => args.Display.DrawMeshWires(mesh, System.Drawing.Color.Gray);
+                        if (picker.Get() != Rhino.Input.GetResult.Point) return;
+
+                        var hit = mesh.ClosestMeshPoint(picker.Point(), 0);
+                        if (hit == null) return;
+                        int receiver = hit.FaceIndex;
+                        if (map.Rec_Vertex)
+                        {
+                            var face = topology.Polys[hit.FaceIndex];
+                            receiver = face.Points.MinBy(vertex => mesh.Vertices.Point3dAt(vertex.index).DistanceToSquared(hit.Point)).index;
+                        }
+
+                        splPointWeights = null;
+                        if (splReceiver.Value != receiver) splReceiver.Value = receiver;
+                        else Update_SPL_Graph(sender, e);
+                        return;
+                    }
+
+                    using var select = new Rhino.Input.Custom.GetObject
+                    {
+                        GeometryFilter = Rhino.DocObjects.ObjectType.Point,
+                        SubObjectSelect = false
+                    };
+                    select.SetCommandPrompt("Select a point object to query the map");
+                    if (select.Get() != Rhino.Input.GetResult.Object) return;
+                    using var reference = select.Object(0);
+                    var point = reference.Point();
+                    if (point == null) return;
+                    var weights = Map_Point_Weights(map, mesh, point.Location, out Point3d location);
+                    if (weights == null) return;
+                    splPointWeights = weights;
+                    splMapPoint = location;
+                    Update_SPL_Graph(sender, e);
+                }
+                catch (Exception error)
+                {
+                    splSummary.Text = "Unable to query the map: " + error.Message;
+                }
+            }
+
+            private static Dictionary<int, double> Map_Point_Weights(PachMapReceiver map, Mesh mesh, Point3d point, out Point3d location)
+            {
+                location = Point3d.Unset;
+                var sample = mesh.ClosestMeshPoint(point, 0);
+                if (sample == null) return null;
+
+                var polygon = map.MapMesh().Polys[sample.FaceIndex];
+                var weights = new Dictionary<int, double>();
+                location = sample.Point;
+                if (map.Rec_Vertex)
+                {
+                    double[] barycentric = sample.T;
+                    for (int corner = 0; corner < polygon.VertextCT; corner++)
+                        Add_Weight(polygon.Points[corner].index, barycentric[corner]);
+                }
+                else
+                {
+                    // Use the face sample at the center and the mean of the incident face samples
+                    // at each corner. The reconstruction shares the same values along adjacent edges.
+                    using var fan = new Mesh();
+                    fan.Vertices.UseDoublePrecisionVertices = true;
+                    int corners = polygon.VertextCT;
+                    for (int corner = 0; corner < corners; corner++)
+                        fan.Vertices.Add(mesh.Vertices.Point3dAt(polygon.Points[corner].index));
+                    fan.Vertices.Add(mesh.Faces.GetFaceCenter(sample.FaceIndex));
+                    for (int corner = 0; corner < corners; corner++)
+                        fan.Faces.AddFace(corner, (corner + 1) % corners, corners);
+
+                    var hit = fan.ClosestMeshPoint(sample.Point, 0);
+                    if (hit == null) return null;
+                    location = hit.Point;
+                    double[] barycentric = hit.T;
+                    Add_Weight(sample.FaceIndex, barycentric[2]);
+                    var triangle = fan.Faces[hit.FaceIndex];
+                    for (int corner = 0; corner < 2; corner++)
+                    {
+                        if (barycentric[corner] <= 0) continue;
+                        int vertex = polygon.Points[triangle[corner]].index;
+                        int[] faces = mesh.Vertices.GetVertexFaces(vertex);
+                        if (faces == null || faces.Length == 0) return null;
+                        double weight = barycentric[corner] / faces.Length;
+                        foreach (int face in faces) Add_Weight(face, weight);
+                    }
+                }
+
+                return weights.Count > 0 ? weights : null;
+
+                void Add_Weight(int index, double weight)
+                {
+                    if (weight <= 0) return;
+                    weights.TryGetValue(index, out double previous);
+                    weights[index] = previous + weight;
+                }
+            }
+
+            private void Export_Parameter_Results(object sender, EventArgs e)
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                var map = Map?.FirstOrDefault();
+                if (doc == null || map?.MapMesh() == null || !Calculate.Enabled) return;
+
+                string metric = spectrumParameter.SelectedKey ?? "Sound Pressure Level";
+                List<int> sources = SourceList.SelectedSources();
+                string unavailable = Parameter_Query_Error(metric, sources, out bool summed);
+                if (unavailable != null) { splSummary.Text = unavailable; return; }
+
+                try
+                {
+                    var points = new List<Point3d>();
+                    using (var select = new Rhino.Input.Custom.GetObject
+                    {
+                        GeometryFilter = Rhino.DocObjects.ObjectType.Point,
+                        SubObjectSelect = false
+                    })
+                    {
+                        select.SetCommandPrompt("Select point objects for export, then press Enter");
+                        if (select.GetMultiple(1, 0) != Rhino.Input.GetResult.Object) return;
+                        for (int i = 0; i < select.ObjectCount; i++)
+                        {
+                            using var reference = select.Object(i);
+                            var point = reference.Point();
+                            if (point != null) points.Add(point.Location);
+                        }
+                    }
+                    if (points.Count == 0) return;
+
+                    using var dialog = new Eto.Forms.SaveFileDialog { Title = "Export parameter results", FileName = "parameter-results.csv" };
+                    dialog.Filters.Add(new FileFilter("CSV file", ".csv"));
+                    if (dialog.ShowDialog(RhinoEtoApp.MainWindow) != DialogResult.Ok) return;
+                    if (Map?.FirstOrDefault() != map || !Calculate.Enabled || Rhino.RhinoDoc.ActiveDoc?.RuntimeSerialNumber != doc.RuntimeSerialNumber)
+                    {
+                        splSummary.Text = "Map or document changed during point selection.";
+                        return;
+                    }
+
+                    using var mesh = RCPachTools.HareMeshToModel(map.MapMesh(), true);
+                    double[] centers = map.Third_Oct ? AcousticalMath.ThirdOctaveCenters() : AcousticalMath.OctaveCenters();
+                    var (name, _, unit) = Parameter_Labels(metric);
+                    string measurement = "\"" + name.Replace("\"", "\"\"") + "\"";
+                    var rows = new List<string>(points.Count + 1);
+                    rows.Add("Point X (model units),Point Y (model units),Point Z (model units),Map X (model units),Map Y (model units),Map Z (model units),Measurement,Units," +
+                        string.Join(",", centers.Select(center => Csv_Number(center) + " Hz")));
+                    foreach (Point3d point in points)
+                    {
+                        var weights = Map_Point_Weights(map, mesh, point, out Point3d location);
+                        if (weights == null) throw new InvalidOperationException($"No map location found for point {point}.");
+
+                        double[] values = Point_Parameter_Values(metric, sources, summed, weights, centers.Length);
+                        var fields = new[] { Csv_Number(point.X), Csv_Number(point.Y), Csv_Number(point.Z),
+                            Csv_Number(location.X), Csv_Number(location.Y), Csv_Number(location.Z), measurement, unit };
+                        rows.Add(string.Join(",", fields.Concat(values.Select(Csv_Number))));
+                    }
+
+                    System.IO.File.WriteAllLines(dialog.FileName, rows);
+                    Rhino.RhinoApp.WriteLine($"Exported parameter results for {points.Count} point objects to {dialog.FileName}.");
+                }
+                catch (Exception error)
+                {
+                    splSummary.Text = "Unable to export parameter results: " + error.Message;
+                }
+
+                static string Csv_Number(double value) => double.IsFinite(value) ? value.ToString("R", CultureInfo.InvariantCulture) : "";
+            }
+
+            private string Parameter_Query_Error(string metric, List<int> sources, out bool summed)
+            {
+                summed = false;
+                if (sources.Count == 0) return "Select at least one source.";
+
+                summed = sources.Any(source => Map[source].Time1Pt || Map[source].SampleCT <= 1);
+                bool angular = metric == "Directionality";
+                bool lateral = metric == "Lateral Fraction (LF)" || metric == "Lateral Efficiency (LE)";
+                if ((angular || lateral) && sources.Any(source => !Map[source].Directional))
+                    return "This measurement requires directionality tracking.";
+                if (summed && !angular && metric != "Sound Pressure Level" && metric != "Sound Exposure Level")
+                    return "This measurement requires time-resolved map data.";
+                if (metric == "Strength/Loudness (G)" && sources.Count != 1)
+                    return "Select one source to plot strength (G).";
+                if (metric == "Percent who perceive echoes (EK)" && Map.Length != 1)
+                    return "Echo criterion (EK) requires a map with a single source.";
+                return null;
+            }
+
+            private double[] Point_Parameter_Values(string metric, List<int> sources, bool summed, IReadOnlyDictionary<int, double> weights, int bandCount)
+            {
+                bool spl = metric == "Sound Pressure Level";
+                bool exposure = metric == "Sound Exposure Level";
+                if (spl || exposure)
+                {
+                    var bounds = exposure || summed ? null : new[] { Start_Time_Control.Value, End_Time_Control.Value };
+                    return PachMapReceiver.Get_SPL_Spectrum(Map, bounds, sources, Coherent.Checked, spl && ZeroAtDirect.Checked, weights, exposure ? deltaSEL : null);
+                }
+
+                bool angular = metric == "Directionality";
+                bool altitude = spectrumDirection.SelectedIndex == 1;
+                int[] receivers = weights.Keys.ToArray();
+                double[] receiverWeights = receivers.Select(receiver => weights[receiver]).ToArray();
+                var levels = new double[bandCount];
+                for (int band = 0; band < levels.Length; band++)
+                {
+                    double[] values = Map_Parameter_Values(metric, band, sources, out _, out _, receivers, angular ? receiverWeights : null, altitude);
+                    if (values == null) levels[band] = double.NaN;
+                    else if (angular || values.Length == 1) levels[band] = values[0];
+                    else
+                        for (int r = 0; r < values.Length; r++) levels[band] += receiverWeights[r] * values[r];
+                }
+                return levels;
+            }
+
+            private (string name, string quantity, string unit) Parameter_Labels(string metric)
+            {
+                return metric switch
+                {
+                    "Sound Pressure Level" => (metric, "Sound pressure level", "dB"),
+                    "Sound Exposure Level" => (metric, "Sound exposure level", "dB"),
+                    "Reverberation Time (T-15)" or "Reverberation Time (T-30)" or "Early Decay Time (EDT)" => (metric, "Time", "s"),
+                    "Directionality" => (spectrumDirection.SelectedKey, "Angle", "degrees"),
+                    "Definition (D-50)" or "Lateral Fraction (LF)" or "Lateral Efficiency (LE)" or "Percent who perceive echoes (EK)" => (metric, "Percent", "%"),
+                    _ => (metric, "Level", "dB")
+                };
+            }
+
+            private void Update_SPL_Graph(object sender, EventArgs e)
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                bool wasMarked = splPointer.Enabled;
+                splPointer.Enabled = false;
+                if (tabsPrime.SelectedPage != TabAnalysis || TabOutputModes.SelectedPage?.Content != dataTabs || dataTabs.SelectedPage != tabParams)
+                {
+                    if (wasMarked) doc?.Views.Redraw();
+                    return;
+                }
+
+                splView.Plot.Clear();
+                try
+                {
+                    var map = Map?.FirstOrDefault();
+                    int count = Calculate.Enabled ? map?.Rec_List?.Length ?? 0 : 0;
+                    string metric = spectrumParameter.SelectedKey ?? "Sound Pressure Level";
+                    bool spl = metric == "Sound Pressure Level";
+                    bool exposure = metric == "Sound Exposure Level";
+                    bool angular = metric == "Directionality";
+                    bool altitude = spectrumDirection.SelectedIndex == 1;
+                    spectrumDirection.Visible = angular;
+                    spectrumParameter.Enabled = count > 0;
+                    splReceiver.Enabled = count > 0;
+                    pickSPLReceiver.Enabled = pickSPLPoint.Enabled = exportParameterResults.Enabled = count > 0 && doc != null && map.MapMesh() != null;
+                    if (count == 0) { splSummary.Text = "No map data available."; return; }
+                    List<int> sources = SourceList.SelectedSources();
+                    string unavailable = Parameter_Query_Error(metric, sources, out bool summed);
+                    if (unavailable != null)
+                    {
+                        exportParameterResults.Enabled = false;
+                        splSummary.Text = unavailable;
+                        return;
+                    }
+
+                    int index = (int)splReceiver.Value;
+                    bool interpolated = splPointWeights != null;
+                    var weights = interpolated ? splPointWeights : new Dictionary<int, double> { { index, 1 } };
+                    var location = interpolated ? splMapPoint : RCPachTools.HarePointToModel(map.Origin(index), doc);
+                    if (doc != null)
+                    {
+                        splPointer.setPoint(location);
+                        splPointer.Enabled = true;
+                    }
+
+                    double start = Math.Min(Start_Time_Control.Value, End_Time_Control.Value);
+                    double end = Math.Max(Start_Time_Control.Value, End_Time_Control.Value);
+                    double[] centers = map.Third_Oct ? AcousticalMath.ThirdOctaveCenters() : AcousticalMath.OctaveCenters();
+                    double[] levels = Point_Parameter_Values(metric, sources, summed, weights, centers.Length);
+
+                    double[] positions = Enumerable.Range(0, centers.Length).Select(band => (double)band).ToArray();
+                    var ticks = Enumerable.Range(0, centers.Length).Where(band => !map.Third_Oct || band % 3 == 1).ToArray();
+                    var plot = splView.Plot;
+                    var (name, quantity, unit) = Parameter_Labels(metric);
+                    plot.Title(name, 12);
+                    plot.XLabel("Band center frequency (Hz)", 12);
+                    plot.YLabel($"{quantity} ({unit})", 12);
+                    plot.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericManual(
+                        ticks.Select(band => positions[band]).ToArray(),
+                        ticks.Select(band => centers[band].ToString(CultureInfo.InvariantCulture)).ToArray());
+                    var finite = Enumerable.Range(0, levels.Length).Where(band => double.IsFinite(levels[band])).ToArray();
+                    if (finite.Length > 0)
+                    {
+                        var spectrum = plot.Add.Scatter(finite.Select(band => positions[band]).ToArray(), finite.Select(band => levels[band]).ToArray());
+                        if (finite.Length < levels.Length || angular && !altitude) spectrum.LineWidth = 0;
+                        plot.Axes.AutoScale();
+                    }
+                    plot.Axes.SetLimitsX(-0.5, centers.Length - 0.5);
+                    if (angular) plot.Axes.SetLimitsY(altitude ? -90 : 0, altitude ? 90 : 360);
+
+                    string query = interpolated ? $"Interpolated at ({location.X:0.##}, {location.Y:0.##}, {location.Z:0.##}) on the map" : $"Receiver {index}";
+                    string window = exposure ? " · Full response with pass-rate adjustment" :
+                        angular ? $" · {start:0.##}–{end:0.##} ms after source actuation" :
+                        spl ? (summed ? " · Full stored response" : $" · {start:0.##}–{end:0.##} ms after {(ZeroAtDirect.Checked ? "direct sound" : "source actuation")}") : "";
+                    int missing = levels.Length - finite.Length;
+                    splSummary.Text = query + window + (missing > 0 ? $" · {missing} of {levels.Length} bands unavailable" : "");
+                }
+                catch (Exception error)
+                {
+                    splSummary.Text = "Unable to display this result: " + error.Message;
+                }
+                finally
+                {
+                    splView.Refresh();
+                    if (splPointer.Enabled || wasMarked) doc?.Views.Redraw();
+                }
+            }
+
             private void Plot_Map_Distribution(List<int> sources, int band, bool keepScale)
             {
                 string metric = distributionParameter.SelectedKey;
@@ -2333,19 +3038,28 @@ namespace Pachyderm_Acoustic
 
             private void Step_Forward()
             {
+                var maps = Map;
+                var doc = Rhino.RhinoDoc.ActiveDoc;
+                if (maps == null || maps.Length == 0 || WC == null || doc == null) return;
+
                 t_lo = t * (double)Step_Select.Value;
                 t_hi = t * (double)Step_Select.Value + (double)Integration_select.Value;
-                if (t_hi > Map[0].CutOffTime)
+                if (t_hi > maps[0].CutOffTime)
                 {
                     t_lo = t = 0;
                     t_hi = t + (double)Integration_select.Value;
                 }
 
-                double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { t_hi, t_lo }, Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked);
-                Eto.Drawing.Color[] c = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                Mesh Map_Mesh = Utilities.RCPachTools.PlotMesh(Map, c);
-                if (WC == null) return;
-                WC.Populate(Map_Mesh);
+                var sources = SourceList.SelectedSources();
+                if (sources.Count == 0) return;
+                double[] Values = PachMapReceiver.Get_SPL_Map(maps, new double[] { t_hi, t_lo }, Octave.SelectedIndex, sources, Coherent.Checked, ZeroAtDirect.Checked);
+                Eto.Drawing.Color[] c = PachMapReceiver.SetColors(maps[0], Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
+                Application.Instance.Invoke(() =>
+                {
+                    if (!ReferenceEquals(Map, maps) || Rhino.RhinoDoc.ActiveDoc?.RuntimeSerialNumber != doc.RuntimeSerialNumber) return;
+                    Show_Map_Colors(c);
+                    doc.Views.Redraw();
+                });
                 
                 //////////////////////////////
                 if (Folder_Status.Text.Length > 0)
@@ -2362,11 +3076,9 @@ namespace Pachyderm_Acoustic
                 }
                 //////////////////////////////
                 t++;
-
-                Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
             }
 
-            bool stop = false;
+            private volatile bool stop;
 
             private async void Flip_Forward()
             {
@@ -2389,9 +3101,8 @@ namespace Pachyderm_Acoustic
                 Min_Time_out.Text = t_lo.ToString();
                 Max_Time_out.Text = t_hi.ToString();
                 double[] Values = PachMapReceiver.Get_SPL_Map(Map, new double[] { t_hi, t_lo }, Octave.SelectedIndex, SourceList.SelectedSources(), Coherent.Checked, ZeroAtDirect.Checked);
-                Eto.Drawing.Color[] c = PachMapReceiver.SetColors(Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
-                Mesh Map_Mesh = Utilities.RCPachTools.PlotMesh(Map, c);
-                WC.Populate(Map_Mesh);
+                Eto.Drawing.Color[] c = PachMapReceiver.SetColors(Map[0], Values, new double[] { Current_SPLMin, Current_SPLMax }, color_control.Scale);
+                Show_Map_Colors(c);
                 Rhino.RhinoDoc.ActiveDoc.Views.Redraw();
             }
 
@@ -2419,6 +3130,7 @@ namespace Pachyderm_Acoustic
             {
                 if (Map == null || Map.Length == 0 || Map[0] == null) return;
                 Receiver_Selection.MaxValue = Math.Max(0, Map[0].Rec_List.Length - 1);
+                splReceiver.MaxValue = Receiver_Selection.MaxValue;
                 DirectionalToggle.Checked = Map.All(map => map != null && map.Directional);
                 Update_Lateral_Controls();
                 double[] centers = Map[0].Third_Oct ? AcousticalMath.ThirdOctaveCenters() : AcousticalMath.OctaveCenters();
@@ -2479,17 +3191,68 @@ namespace Pachyderm_Acoustic
                 if (available && faceSourceCenter.Checked == true) Update_Receiver_Direction();
             }
 
+            private void Capture_SEL_Source(Rhino.RhinoDoc sourceDoc, Guid[] sourceIds, Source source, int s_id)
+            {
+                // Cluster members retain their Rhino source indices. The map has one result per cluster.
+                try
+                {
+                    IEnumerable<Source> members = source is SourceCluster sourceCluster
+                        ? (IEnumerable<Source>)sourceCluster.Sources : new[] { source };
+                    double passRate = 0;
+                    foreach (Source member in members)
+                    {
+                        var rhObj = sourceDoc.Objects.Find(sourceIds[member.Source_ID()]);
+                        var geometry = rhObj?.Geometry;
+                        string storedRate = geometry?.GetUserString("PassesPerHour") ?? rhObj?.Attributes.GetUserString("PassesPerHour");
+                        bool fhwaTraffic = member is LineSource &&
+                            (geometry?.GetUserString("SourceType") ?? string.Empty).StartsWith("Traffic (FHWA)", StringComparison.Ordinal);
+                        if (!double.TryParse(storedRate, NumberStyles.Float, CultureInfo.InvariantCulture, out double memberRate))
+                            double.TryParse(storedRate, NumberStyles.Float, CultureInfo.CurrentCulture, out memberRate);
+                        if (fhwaTraffic)
+                        {
+                            if (double.TryParse(geometry.GetUserString("Velocity"), out double velocity))
+                                velocity_mps[s_id] = velocity / 3.6;
+                            if (!(memberRate > 0 && double.IsFinite(memberRate)))
+                            {
+                                memberRate = (int)double.Parse(geometry.GetUserString("Automobiles")) +
+                                    (int)double.Parse(geometry.GetUserString("Medium_Trucks")) +
+                                    (int)double.Parse(geometry.GetUserString("Heavy_Trucks")) +
+                                    (int)double.Parse(geometry.GetUserString("Buses")) +
+                                    (int)double.Parse(geometry.GetUserString("Motorcycles"));
+                            }
+                        }
+
+                        if (!(memberRate > 0 && double.IsFinite(memberRate)) || (passRate > 0 && passRate != memberRate))
+                        {
+                            passRate = 0;
+                            break;
+                        }
+                        passRate = memberRate;
+                    }
+                    if (passRate > 0)
+                    {
+                        deltaSEL[s_id] = AcousticalMath.Est_SEL_from_Leq(0, passRate, 3600);
+                        selAvailable[s_id] = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Rhino.RhinoApp.WriteLine($"SEL pass-rate capture error (source {s_id}): {ex.Message}");
+                }
+            }
+
             private void Update_SEL_Controls()
             {
                 List<int> sources = SourceList.SelectedSources();
                 bool available = Map != null && selAvailable != null && sources.Count > 0 &&
                     sources.All(source => source < selAvailable.Length && selAvailable[source]);
                 string[] metrics = { "Sound Exposure Level", "Sound Exposure Level (A-weighted)" };
-                foreach (DropDown selection in new[] { Parameter_Selection, distributionParameter })
+                foreach (DropDown selection in new[] { Parameter_Selection, distributionParameter, spectrumParameter })
                 {
                     if (!available && metrics.Contains(selection.SelectedKey)) selection.SelectedIndex = 0;
                     foreach (string name in metrics)
                     {
+                        if (selection == spectrumParameter && name != metrics[0]) continue;
                         var item = selection.Items.FirstOrDefault(value => value.Key == name);
                         if (available && item == null) selection.Items.Add(name);
                         else if (!available && item != null) selection.Items.Remove(item);
@@ -2619,27 +3382,298 @@ namespace Pachyderm_Acoustic
                 Update_Graph(sender, e);
             }
 
-            private void Rec_OR_CheckedChanged(object sender, EventArgs e)
+            private (double distance, double? deterministicDistance, double radius) Receiver_Dimensions(double increment)
             {
-                if(sender == this.Rec_Vertex)
-                {
-                    Rec_Centroid.Checked = false;
-                }
-                else
-                {
-                    Rec_Vertex.Checked = false;
-                }
+                double halfIncrement = increment * 0.5;
+                double distance = Receiver_Distance_Mode.SelectedIndex == 1 ? Receiver_Distance.Value * 0.01 : halfIncrement;
+                double? deterministicDistance = null;
+                if (Deterministic_Distance_Mode.SelectedIndex == 1) deterministicDistance = halfIncrement;
+                if (Deterministic_Distance_Mode.SelectedIndex == 2) deterministicDistance = Deterministic_Distance.Value * 0.01;
+                double radius = Receiver_Radius_Mode.SelectedIndex == 1 ? Receiver_Radius.Value * 0.01 : halfIncrement;
+                return (distance, deterministicDistance, radius);
             }
 
-            private void Rec_Disp_CheckedChanged(object sender, EventArgs e)
+            private Mesh Create_Receiver_Mesh(double increment, double modelToMeters)
             {
-                if (sender == this.Disp_Audience)
-                { 
-                    this.Disp_Other.Checked = false;
-                }
-                else
+                Mesh mesh = RCPachTools.Create_Map_Mesh(Rec_Srfs, increment / modelToMeters);
+                mesh.Vertices.UseDoublePrecisionVertices = true;
+                mesh.Transform(Transform.Scale(Point3d.Origin, modelToMeters));
+                return mesh;
+            }
+
+            private void Apply_Receiver_Preset(object sender, EventArgs e)
+            {
+                int preset = Receiver_Preset.SelectedIndex;
+                if (preset <= 0) return;
+
+                applyingReceiverPreset = true;
+                try
                 {
-                    this.Disp_Audience.Checked = false;
+                    Disp_Audience.Checked = true;
+                    if (preset == 3)
+                    {
+                        Receiver_Distance.Value = 0;
+                        Receiver_Distance_Mode.SelectedIndex = 1;
+                        Deterministic_Distance_Mode.SelectedIndex = 0;
+                    }
+                    else
+                    {
+                        Receiver_Distance_Mode.SelectedIndex = 0;
+                        Deterministic_Distance.Value = preset == 1 ? 150 : 10;
+                        Deterministic_Distance_Mode.SelectedIndex = 2;
+                    }
+                }
+                finally
+                {
+                    applyingReceiverPreset = false;
+                }
+
+                Update_Receiver_Preview(sender, e);
+            }
+
+            private void Show_Receiver_Setup(object sender, EventArgs e)
+            {
+                if (receiverSetup == null)
+                {
+                    DynamicLayout preset = new DynamicLayout { Spacing = new Size(8, 8) };
+                    preset.AddRow(new Label { Text = "Preset", VerticalAlignment = VerticalAlignment.Center }, Receiver_Preset, null);
+
+                    DynamicLayout settings = new DynamicLayout { Spacing = new Size(8, 8) };
+                    settings.AddRow(MapIncr, null, Increment);
+                    settings.AddRow(new Label { Text = "Receiver locations" }, Rec_Centroid, Rec_Vertex);
+                    settings.AddRow(new Label { Text = "Displacement direction" }, Disp_Audience, Disp_Other);
+                    settings.AddRow(new Label { Text = "Ray distance (cm)" }, Receiver_Distance_Mode, Receiver_Distance);
+                    settings.AddRow(new Label { Text = "Direct and image distance (cm)" }, Deterministic_Distance_Mode, Deterministic_Distance);
+                    settings.AddRow(new Label { Text = "Ray receiver radius (cm)" }, Receiver_Radius_Mode, Receiver_Radius);
+
+                    DynamicLayout layout = new DynamicLayout { Padding = new Padding(12), Spacing = new Size(8, 8) };
+                    layout.AddRow(preset);
+                    layout.AddRow(settings);
+                    layout.AddRow(Offset_Mesh);
+                    layout.AddRow(Show_Receiver_Preview);
+                    layout.AddRow(Receiver_Preview_Status);
+
+                    receiverSetup = new Form
+                    {
+                        Title = "Mapping Receiver Setup", Owner = RhinoEtoApp.MainWindow,
+                        ClientSize = new Size(660, 405), MinimumSize = new Size(620, 420), Resizable = true,
+                        Content = layout
+                    };
+                    receiverSetup.Closing += Hide_Receiver_Setup;
+                    receiverSetup.Shown += Update_Receiver_Preview;
+                }
+                if (receiverSetup.Visible)
+                    Update_Receiver_Preview(this, EventArgs.Empty);
+                else
+                    receiverSetup.Show();
+                receiverSetup.Focus();
+            }
+
+            private void Hide_Receiver_Setup(object sender, System.ComponentModel.CancelEventArgs e)
+            {
+                e.Cancel = true;
+                receiverSetup.Visible = false;
+                Update_Receiver_Preview(this, EventArgs.Empty);
+            }
+
+            private void Update_Receiver_Preview(object sender, EventArgs e)
+            {
+                if (applyingReceiverPreset) return;
+                if (Receiver_Preset.SelectedIndex > 0 && (sender == Disp_Audience || sender == Disp_Other ||
+                    sender == Receiver_Distance_Mode || sender == Receiver_Distance ||
+                    sender == Deterministic_Distance_Mode || sender == Deterministic_Distance))
+                    Receiver_Preset.SelectedIndex = 0;
+
+                if (Receiver_Preset.SelectedIndex == 1)
+                {
+                    var groundDimensions = Receiver_Dimensions(Increment.Value * 0.01);
+                    applyingReceiverPreset = true;
+                    try
+                    {
+                        if (groundDimensions.radius <= groundDimensions.deterministicDistance)
+                        {
+                            Receiver_Distance.Value = Deterministic_Distance.Value;
+                            Receiver_Distance_Mode.SelectedIndex = 1;
+                        }
+                        else
+                        {
+                            Receiver_Distance_Mode.SelectedIndex = 0;
+                        }
+                    }
+                    finally
+                    {
+                        applyingReceiverPreset = false;
+                    }
+                }
+
+                bool zDisplacement = Disp_Audience.Checked;
+                Receiver_Distance.Enabled = Receiver_Distance_Mode.SelectedIndex == 1;
+                Deterministic_Distance.Enabled = Deterministic_Distance_Mode.SelectedIndex == 2;
+                Receiver_Radius.Enabled = Receiver_Radius_Mode.SelectedIndex == 1;
+                Offset_Mesh.Enabled = !zDisplacement;
+
+                Rhino.RhinoDoc doc = Rhino.RhinoDoc.FromRuntimeSerialNumber(receiverDocument);
+                bool hasSurface = Rec_Srfs != null && Rec_Srfs.Length > 0 && doc != null;
+                if (receiverSetup?.Visible != true || Show_Receiver_Preview.Checked != true || !hasSurface)
+                {
+                    if (receiverPreview.Enabled)
+                    {
+                        receiverPreview.Clear();
+                        receiverPreviewTopology = null;
+                        receiverPreviewIndices = null;
+                        doc?.Views.Redraw();
+                    }
+                    if (receiverSetup?.Visible == true)
+                        Receiver_Preview_Status.Text = hasSurface ? "" : "Select a mapping surface to preview receivers.";
+                    return;
+                }
+
+                double increment = Increment.Value * 0.01;
+                double scale = RCPachTools.GetModelToMetersScale(doc);
+                bool meshChanged = receiverPreviewTopology == null || receiverPreviewIncrement != increment || receiverPreviewScale != scale;
+                if (meshChanged)
+                {
+                    using (Mesh mesh = Create_Receiver_Mesh(increment, scale))
+                        receiverPreviewTopology = RCPachTools.RhinotoHareMesh(mesh);
+                    receiverPreviewIncrement = increment;
+                    receiverPreviewScale = scale;
+                }
+
+                bool offsetMesh = !zDisplacement && Offset_Mesh.Checked == true;
+                Mesh displayMesh = null;
+                if (meshChanged || receiverPreviewOffset != offsetMesh)
+                {
+                    displayMesh = RCPachTools.HaretoRhinoMesh(receiverPreviewTopology, true);
+                    if (offsetMesh)
+                    {
+                        var offsetTopology = RCPachTools.RhinotoHareMesh(displayMesh);
+                        PachMapReceiver.Offset_Map_Mesh(offsetTopology, increment);
+                        displayMesh.Dispose();
+                        displayMesh = RCPachTools.HaretoRhinoMesh(offsetTopology, true);
+                    }
+                    displayMesh.Transform(Transform.Scale(Point3d.Origin, 1 / scale));
+                    receiverPreviewOffset = offsetMesh;
+                }
+
+                var dimensions = Receiver_Dimensions(increment);
+                bool onVertices = Rec_Vertex.Checked;
+                int receiverCount = onVertices ? receiverPreviewTopology.Vertex_Count : receiverPreviewTopology.Polygon_Count;
+                if (meshChanged || receiverPreviewOnVertices != onVertices)
+                {
+                    receiverPreviewIndices = receiverCount > Receiver_Preview_Limit ? Receiver_Preview_Patch(receiverPreviewTopology, onVertices, receiverCount) : null;
+                    receiverPreviewOnVertices = onVertices;
+                }
+
+                Point3d[] rayCenters = PachMapReceiver.Receiver_Centers(receiverPreviewTopology, onVertices, zDisplacement, dimensions.distance, receiverPreviewIndices)
+                    .Select(point => new Point3d(point.x / scale, point.y / scale, point.z / scale)).ToArray();
+                Point3d[] deterministicCenters = null;
+                if (dimensions.deterministicDistance.HasValue && dimensions.deterministicDistance.Value != dimensions.distance)
+                {
+                    deterministicCenters = PachMapReceiver.Receiver_Centers(receiverPreviewTopology, onVertices, zDisplacement, dimensions.deterministicDistance.Value, receiverPreviewIndices)
+                        .Select(point => new Point3d(point.x / scale, point.y / scale, point.z / scale)).ToArray();
+                }
+
+                string status = "Orange spheres and blue points show ray receivers.";
+                if (deterministicCenters != null) status += "\nRed points show direct sound and image centers.";
+                if (receiverPreviewIndices != null) status += $"\nShowing {rayCenters.Length:N0} of {receiverCount:N0} receivers near the map center.";
+                Receiver_Preview_Status.Text = status;
+                receiverPreview.Set_Geometry(receiverDocument, displayMesh, rayCenters, deterministicCenters, dimensions.radius / scale);
+                doc.Views.Redraw();
+            }
+
+            private static int[] Receiver_Preview_Patch(Hare.Geometry.Topology mesh, bool onVertices, int receiverCount)
+            {
+                var mapCenter = (mesh.Min + mesh.Max) / 2;
+                double Distance_Squared(int index)
+                {
+                    var point = onVertices ? mesh[index] : mesh.Polys[index].Centroid;
+                    double dx = point.x - mapCenter.x;
+                    double dy = point.y - mapCenter.y;
+                    double dz = point.z - mapCenter.z;
+                    return dx * dx + dy * dy + dz * dz;
+                }
+
+                int seed = 0;
+                double closest = Distance_Squared(seed);
+                for (int i = 1; i < receiverCount; i++)
+                {
+                    double distance = Distance_Squared(i);
+                    if (distance < closest)
+                    {
+                        closest = distance;
+                        seed = i;
+                    }
+                }
+
+                // Grow through shared mesh edges so nearby disconnected surfaces do not enter the patch.
+                var pending = new PriorityQueue<int, (double distance, int index)>();
+                var visited = new HashSet<int>();
+                var patch = new List<int>(Receiver_Preview_Limit);
+                void Queue_Neighbor(int index)
+                {
+                    if (visited.Add(index)) pending.Enqueue(index, (Distance_Squared(index), index));
+                }
+
+                Queue_Neighbor(seed);
+                while (patch.Count < Receiver_Preview_Limit && pending.TryDequeue(out int index, out _))
+                {
+                    patch.Add(index);
+                    foreach (int neighbor in PachMapReceiver.Receiver_Neighbors(mesh, onVertices, index))
+                        Queue_Neighbor(neighbor);
+                }
+
+                return patch.ToArray();
+            }
+
+            private class Receiver_Preview_Conduit : DisplayConduit
+            {
+                private uint document;
+                private Mesh mesh;
+                private BoundingBox bounds;
+                private Sphere[] spheres;
+                private Point3d[] rayCenters, deterministicCenters;
+
+                public void Set_Geometry(uint document, Mesh displayMesh, Point3d[] rayCenters, Point3d[] deterministicCenters, double radius)
+                {
+                    this.document = document;
+                    if (displayMesh != null)
+                    {
+                        mesh?.Dispose();
+                        mesh = displayMesh;
+                    }
+                    this.rayCenters = rayCenters;
+                    this.deterministicCenters = deterministicCenters;
+                    spheres = rayCenters.Select(point => new Sphere(point, radius)).ToArray();
+
+                    bounds = new BoundingBox(rayCenters);
+                    bounds.Inflate(radius);
+                    bounds.Union(mesh.GetBoundingBox(true));
+                    if (deterministicCenters != null) bounds.Union(new BoundingBox(deterministicCenters));
+                    Enabled = true;
+                }
+
+                public void Clear()
+                {
+                    Enabled = false;
+                    mesh?.Dispose();
+                    mesh = null;
+                    spheres = null;
+                    rayCenters = deterministicCenters = null;
+                }
+
+                protected override void CalculateBoundingBox(CalculateBoundingBoxEventArgs e)
+                {
+                    if (e.RhinoDoc?.RuntimeSerialNumber == document && bounds.IsValid) e.IncludeBoundingBox(bounds);
+                }
+
+                protected override void PostDrawObjects(DrawEventArgs e)
+                {
+                    if (e.RhinoDoc?.RuntimeSerialNumber != document || mesh == null) return;
+                    e.Display.DrawMeshWires(mesh, System.Drawing.Color.SlateGray);
+                    foreach (Sphere sphere in spheres) e.Display.DrawSphere(sphere, System.Drawing.Color.Orange);
+                    e.Display.DrawPoints(rayCenters, PointStyle.RoundSimple, 5, System.Drawing.Color.DodgerBlue);
+                    if (deterministicCenters != null)
+                        e.Display.DrawPoints(deterministicCenters, PointStyle.RoundSimple, 6, System.Drawing.Color.Red);
                 }
             }
 
@@ -2676,6 +3710,21 @@ namespace Pachyderm_Acoustic
 
             protected override void Dispose(bool disposing)
             {
+                if (disposing)
+                {
+                    stop = true;
+                    mapOpacityTimer.Stop();
+                    mapOpacityTimer.Dispose();
+                    Clear_Burned_Map_Projection();
+                    receiverPreview.Clear();
+                    splPointer.Enabled = false;
+                    Rhino.RhinoDoc.FromRuntimeSerialNumber(receiverDocument)?.Views.Redraw();
+                    if (receiverSetup != null)
+                    {
+                        receiverSetup.Closing -= Hide_Receiver_Setup;
+                        receiverSetup.Close();
+                    }
+                }
                 base.Dispose(disposing);
                 FileLocation.Dispose();
                 FileMenu.Dispose();
@@ -2693,6 +3742,9 @@ namespace Pachyderm_Acoustic
                 GeoLbl.Dispose();
                 ConvLbl.Dispose();
                 Screen_Attenuation.Dispose();
+                Cylindrical_Search.Dispose();
+                Face_Traversal.Dispose();
+                Three_Direction_Search.Dispose();
                 Rec_Centroid.Dispose();
                 Rec_Vertex.Dispose();
                 Offset_Mesh.Dispose();
@@ -2783,6 +3835,7 @@ namespace Pachyderm_Acoustic
                 // Called when the panel tab is made visible, in Mac Rhino this will happen
                 // for a document panel when a new document becomes active, the previous
                 // documents panel will get hidden and the new current panel will get shown.
+                Update_SPL_Graph(this, EventArgs.Empty);
             }
 
             public void PanelHidden(uint documentSerialNumber, ShowPanelReason reason)
@@ -2790,11 +3843,22 @@ namespace Pachyderm_Acoustic
                 // Called when the panel tab is hidden, in Mac Rhino this will happen
                 // for a document panel when a new document becomes active, the previous
                 // documents panel will get hidden and the new current panel will get shown.
+                if (splPointer.Enabled)
+                {
+                    splPointer.Enabled = false;
+                    Rhino.RhinoDoc.FromRuntimeSerialNumber(documentSerialNumber)?.Views.Redraw();
+                }
             }
 
             public void PanelClosing(uint documentSerialNumber, bool onCloseDocument)
             {
                 // Called when the document or panel container is closed/destroyed
+                if (onCloseDocument && burnedMapDocument == documentSerialNumber)
+                    Set_Burned_Map_Sources(null, Array.Empty<Guid>(), false);
+                else if (!onCloseDocument)
+                    Clear_Burned_Map_Projection();
+                if (receiverSetup?.Visible == true && (!onCloseDocument || receiverDocument == documentSerialNumber))
+                    receiverSetup.Close();
             }
             #endregion IPanel methods
         }
