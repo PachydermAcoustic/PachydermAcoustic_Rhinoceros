@@ -185,7 +185,15 @@ namespace Pachyderm_Acoustic
 
             public bool Source(out Environment.Source[] Srcs, bool thirdOctave, double line_El_m = 4)
             {
-                System.Guid[] S_ID = SourceConduit.Instance.UUID.ToArray();
+                return Source(out Srcs, thirdOctave, line_El_m, Rhino.RhinoDoc.ActiveDoc);
+            }
+
+            internal bool Source(out Environment.Source[] Srcs, bool thirdOctave, double line_El_m, Rhino.RhinoDoc doc,
+                Guid[] matchingSourceIds = null)
+            {
+                // File matching only needs the source identity and band powers.
+                bool matchOnly = matchingSourceIds != null;
+                Guid[] S_ID = matchingSourceIds ?? SourceConduit.Instance.UUID.ToArray();
                 List<Environment.Source> S = new List<Environment.Source>();
                 Dictionary<String,List<Environment.Source>> s_dict = new Dictionary<String, List<Environment.Source>>();
 
@@ -194,7 +202,7 @@ namespace Pachyderm_Acoustic
                 var arrays = new Dictionary<string, List<Rhino.DocObjects.RhinoObject>>();
                 foreach (Guid sourceId in S_ID)
                 {
-                    var obj = Rhino.RhinoDoc.ActiveDoc.Objects.Find(sourceId);
+                    var obj = doc.Objects.Find(sourceId);
                     if (obj == null || obj.ObjectType != Rhino.DocObjects.ObjectType.Point) continue;
                     string group = obj.Geometry.GetUserString("ArrayGroup");
                     if (string.IsNullOrWhiteSpace(group)) group = obj.Geometry.GetUserString("Cluster");
@@ -206,7 +214,7 @@ namespace Pachyderm_Acoustic
                 for (int id = 0; id < S_ID.Length; id++)
                 {
                     if (S_ID[id] == System.Guid.Empty || S_ID[id] == System.Guid.NewGuid()) break;
-                    Rhino.DocObjects.RhinoObject Origin = Rhino.RhinoDoc.ActiveDoc.Objects.Find(S_ID[id]);
+                    Rhino.DocObjects.RhinoObject Origin = doc.Objects.Find(S_ID[id]);
 
                     if (Origin == null) continue;
                     string arrayGroup = Origin.Geometry.GetUserString("ArrayGroup");
@@ -266,10 +274,10 @@ namespace Pachyderm_Acoustic
                             case "":
                             case "0": 
                             case null:
-                                s = new Environment.GeodesicSource(SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min), id, thirdOctave);
+                                s = new Environment.GeodesicSource(SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min, doc), id, thirdOctave);
                                 break;
                             case "1":
-                                s = new Environment.RandomSource(SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min), id, thirdOctave);
+                                s = new Environment.RandomSource(SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min, doc), id, thirdOctave);
                                 break;
                             case "2":
                             case "3":
@@ -277,7 +285,7 @@ namespace Pachyderm_Acoustic
                                 string[] B;
                                 B = new string[2] { "0", "7" };
                                 SourceConduit SC = SourceConduit.Instance;
-                                s = new Environment.DirectionalSource(SC.m_Balloons[id], SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min), new int[] { int.Parse(B[0]), int.Parse(B[1]) }, id, thirdOctave);
+                                s = new Environment.DirectionalSource(matchOnly ? null : SC.m_Balloons[id], SWL_Values, Utilities.RCPachTools.ModelPointToHare(Origin.Geometry.GetBoundingBox(true).Min, doc), new int[] { int.Parse(B[0]), int.Parse(B[1]) }, id, thirdOctave);
                                 break;
                         }
 
@@ -331,20 +339,21 @@ namespace Pachyderm_Acoustic
                             cluster = null;
                         }
 
-                        Rhino.Geometry.Point3d[] pts = (Origin.Geometry as Curve).DivideEquidistant(Utilities.RCPachTools.MetersToModel(1d / line_El_m));
-                        if (pts == null || pts.Length < 2) pts = new Point3d[2] { (Origin.Geometry as Curve).PointAtStart, (Origin.Geometry as Curve).PointAtEnd };
+                        var curve = (Curve)Origin.Geometry;
+                        double modelToMeters = Utilities.RCPachTools.GetModelToMetersScale(doc);
+                        Point3d[] pts = matchOnly ? null : curve.DivideEquidistant(1d / (line_El_m * modelToMeters));
+                        if (pts == null || pts.Length < 2) pts = new Point3d[2] { curve.PointAtStart, curve.PointAtEnd };
                         Hare.Geometry.Point[] Samples = new Hare.Geometry.Point[pts.Length];
 
                         for (int i = 0; i < pts.Length; i++)
                         {
-                            Samples[i] = Utilities.RCPachTools.ModelPointToHare(pts[i]);
+                            Samples[i] = Utilities.RCPachTools.ModelPointToHare(pts[i], doc);
                         }
 
-                        var lineSrc = new Environment.LineSource(Samples, Utilities.RCPachTools.ModelToMeters((Origin.Geometry as Curve).GetLength()), SWL, line_El_m, id, thirdOctave);
+                        var lineSrc = new Environment.LineSource(Samples, curve.GetLength() * modelToMeters, SWL, line_El_m, id, thirdOctave);
 
-                        if (Origin.Geometry.GetUserString(Environment.LineSource.Coastdown.MetadataKey) == Environment.LineSource.Coastdown.Preset)
+                        if (!matchOnly && Origin.Geometry.GetUserString(Environment.LineSource.Coastdown.MetadataKey) == Environment.LineSource.Coastdown.Preset)
                         {
-                            var curve = (Curve)Origin.Geometry;
                             var headings = new Hare.Geometry.Vector[pts.Length];
                             for (int i = 0; i < pts.Length; i++)
                             {
