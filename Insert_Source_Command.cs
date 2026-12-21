@@ -1651,11 +1651,28 @@ namespace Pachyderm_Acoustic
             }
         }
 
+        [System.Runtime.InteropServices.Guid("C3DADB6E-0B9D-4F6A-ABA2-B926F1D13518")]
+        public class Pach_Toggle_SrcInfo : Command
+        {
+            public override string EnglishName => "Pach_Toggle_SrcInfo";
+
+            protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+            {
+                var conduit = SourceConduit.Instance;
+                conduit.ShowSourceInfo = !conduit.ShowSourceInfo;
+                doc.Views.Redraw();
+                RhinoApp.WriteLine(conduit.ShowSourceInfo ? "Source captions shown." : "Source captions hidden.");
+                return Result.Success;
+            }
+        }
+
         /// <summary>
         /// Handles the source objects, and displays an icon instead of the point object it is based on.
         /// </summary>
         public class SourceConduit : Rhino.Display.DisplayConduit
         {
+            internal bool ShowSourceInfo { get; set; } = true;
+
             private bool m_bHandlerAdded = false;
             private List<System.Guid> m_id_list = new List<System.Guid>();
             public List<Balloon> m_Balloons = new List<Balloon>();
@@ -2115,7 +2132,7 @@ namespace Pachyderm_Acoustic
                                     //e.Display.DrawSprite(LS, pt, 0.25f, true);// screen_pt, 32.0f);
                                     DrawCabinetOrSprite(e, rhobj, index, LS, pt, 0.25f);
                                     if (!suppress_element_balloon) e.Display.DrawMeshWires(Utilities.RCPachTools.HareMeshToModel(this.m_Balloons[index].m_DisplayMesh, false), Color.Blue);
-                                    if (!array_label) e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 18, "Arial");
+                                    if (ShowSourceInfo && !array_label) e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 18, "Arial");
                                     double Theta = (m_Balloons[index].CurrentAlt + 270) * System.Math.PI / 180;
                                     double Phi = (m_Balloons[index].CurrentAzi - 90) * System.Math.PI / 180;
                                     Hare.Geometry.Vector Direction = new Hare.Geometry.Vector(Math.Sin(Theta) * Math.Cos(Phi), Math.Sin(Theta) * Math.Sin(Phi), Math.Cos(Theta));
@@ -2124,7 +2141,7 @@ namespace Pachyderm_Acoustic
                                 else
                                 {
                                     DrawCabinetOrSprite(e, rhobj, index, LU, pt, 0.25f);
-                                    if (!array_label) e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 18, "Arial");
+                                    if (ShowSourceInfo && !array_label) e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 18, "Arial");
                                 }
                             }
                             else
@@ -2143,7 +2160,7 @@ namespace Pachyderm_Acoustic
                                         e.Display.DrawCircle(c1, Color.Red);
                                     }
                                     //e.Display.DrawSprite(SS, pt, 0.5f, true);// screen_pt, 32.0f);
-                                    e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
+                                    if (ShowSourceInfo) e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
                                 }
                                 else
                                 {
@@ -2159,7 +2176,7 @@ namespace Pachyderm_Acoustic
                                         e.Display.DrawCircle(c1, Color.Red);
                                     }
                                     //e.Display.DrawSprite(SU, pt, 0.5f, true);// screen_pt, 32.0f, Color.Black);
-                                    e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
+                                    if (ShowSourceInfo) e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
                                 }
                             }
                         }
@@ -2170,12 +2187,12 @@ namespace Pachyderm_Acoustic
                             if ((rhobj.IsSelected(false) != 0))
                             {
                                 e.Display.DrawSprite(SS, pt, 0.5f, true);// screen_pt, 32.0f);
-                                e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
+                                if (ShowSourceInfo) e.Display.Draw2dText(index.ToString(), Color.Yellow, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
                             }
                             else
                             {
                                 e.Display.DrawSprite(SU, pt, 0.5f, true);// screen_pt, 32.0f, Color.Black);
-                                e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
+                                if (ShowSourceInfo) e.Display.Draw2dText(index.ToString(), Color.Black, new Rhino.Geometry.Point2d((int)screen_pt.X, (int)screen_pt.Y + 40), false, 12, "Arial");
                             }
                         }
                         else if (rhobj.ObjectType == Rhino.DocObjects.ObjectType.Curve)
@@ -2244,7 +2261,7 @@ namespace Pachyderm_Acoustic
                             e.Display.DrawLine(arrowTip, arrowRight, segmentColor, arrowThickness);
 
                             // Midpoint speed label (only for FIA segments)
-                            if (isFiaSegment)
+                            if (ShowSourceInfo && isFiaSegment)
                             {
                                 Point2d screenMid = e.Display.Viewport.WorldToClient(midPt);
                                 string speedLabel = $"{segmentSpeedStr} km/h";
@@ -2254,7 +2271,7 @@ namespace Pachyderm_Acoustic
                                 e.Display.Draw2dText(speedLabel, textColor, new Point2d((int)screenMid.X, (int)screenMid.Y - 20), true, 16, "Arial");
                             }
 
-                            if (!suppressEndpointLabels)
+                            if (ShowSourceInfo && !suppressEndpointLabels)
                             {
                                 Rhino.Geometry.Point2d screen_pt0 = e.Display.Viewport.WorldToClient(pts[0]);
                                 Rhino.Geometry.Point2d screen_pt1 = e.Display.Viewport.WorldToClient(pts[pts.Length - 1]);
@@ -2273,6 +2290,8 @@ namespace Pachyderm_Acoustic
                     }
                     index++;
                 }
+                if (!ShowSourceInfo) return;
+
                 foreach (var array in arrays)
                 {
                     string label = array.Value[0].Geometry.GetUserString("ArrayGroupLabel");
