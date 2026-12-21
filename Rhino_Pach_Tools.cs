@@ -889,7 +889,7 @@ namespace Pachyderm_Acoustic
                     throw new NotSupportedException(
                         "This combined mode is intended for per-face colors (Rec_Vertex == false).");
 
-                Mesh source = HareMeshToModel(Rec_List[0].Map_Mesh, Rec_List[0].Rec_Vertex);
+                using var source = HareMeshToModel(Rec_List[0].Map_Mesh, Rec_List[0].Rec_Vertex);
 
                 int faceCount = source.Faces.Count;
                 if (C == null || C.Length < faceCount)
@@ -940,81 +940,526 @@ namespace Pachyderm_Acoustic
                     }
                 }
 
-                // Build output mesh with duplicated vertices per face.
-                Mesh mapped = new Mesh();
+                return BuildTexturedMapMesh(source, C, cols, rows, cellSize, false);
+            }
+
+            private static Mesh BuildTexturedMapMesh(Mesh source, Eto.Drawing.Color[] faceColors, int cols, int rows, int cellSize, bool splitQuads)
+            {
+                var mapped = new Mesh();
                 mapped.Vertices.UseDoublePrecisionVertices = true;
-                var vertexColors = new List<System.Drawing.Color>(faceCount * 4);
+                var vertexColors = faceColors == null ? null : new List<Color>(source.Faces.Count * 4);
+                int padding = splitQuads ? 1 : 0;
 
-                for (int i = 0; i < faceCount; i++)
+                for (int i = 0; i < source.Faces.Count; i++)
                 {
-                    MeshFace f = source.Faces[i];
-
+                    MeshFace face = source.Faces[i];
                     int col = i % cols;
                     int row = i / cols;
+                    float u0 = (col * cellSize + padding + 0.5f) / (cols * cellSize);
+                    float u1 = ((col + 1) * cellSize - padding - 0.5f) / (cols * cellSize);
+                    float v0 = 1 - (row * cellSize + padding + 0.5f) / (rows * cellSize);
+                    float v1 = 1 - ((row + 1) * cellSize - padding - 0.5f) / (rows * cellSize);
+                    int first = mapped.Vertices.Count;
 
-                    // Sample inside the cell, not on edges, to avoid bleeding.
-                    float u0 = (float)((col * cellSize + 0.5) / atlasWidth);
-                    float v0 = (float)((row * cellSize + 0.5) / atlasHeight);
-                    float u1 = (float)(((col + 1) * cellSize - 0.5) / atlasWidth);
-                    float v1 = (float)(((row + 1) * cellSize - 0.5) / atlasHeight);
-
-                    // Flip V for Rhino image mapping conventions.
-                    float rv0 = 1.0f - v0;
-                    float rv1 = 1.0f - v1;
-
-                    // Vertex colors remain ORIGINAL (unboosted)
-                    var faceColor = System.Drawing.Color.FromArgb(
-                        C[i].Ab, C[i].Rb, C[i].Gb, C[i].Bb);
-
-                    if (f.IsQuad)
+                    mapped.Vertices.Add(source.Vertices.Point3dAt(face.A));
+                    mapped.Vertices.Add(source.Vertices.Point3dAt(face.B));
+                    mapped.Vertices.Add(source.Vertices.Point3dAt(face.C));
+                    mapped.TextureCoordinates.Add(u0, v1);
+                    mapped.TextureCoordinates.Add(u1, v1);
+                    mapped.TextureCoordinates.Add(face.IsQuad ? u1 : (u0 + u1) * 0.5f, v0);
+                    if (face.IsQuad)
                     {
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.A));
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.B));
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.C));
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.D));
-
-                        int vi = mapped.Vertices.Count - 4;
-                        mapped.Faces.AddFace(vi, vi + 1, vi + 2, vi + 3);
-
-                        // UVs
-                        mapped.TextureCoordinates.Add(u0, rv1);
-                        mapped.TextureCoordinates.Add(u1, rv1);
-                        mapped.TextureCoordinates.Add(u1, rv0);
-                        mapped.TextureCoordinates.Add(u0, rv0);
-
-                        // Matching vertex colors (original)
-                        vertexColors.Add(faceColor);
-                        vertexColors.Add(faceColor);
-                        vertexColors.Add(faceColor);
-                        vertexColors.Add(faceColor);
+                        mapped.Vertices.Add(source.Vertices.Point3dAt(face.D));
+                        mapped.TextureCoordinates.Add(u0, v0);
                     }
+
+                    // The rasterizer uses A-C for quads, so use that diagonal on the burned mesh too.
+                    if (face.IsQuad && !splitQuads) mapped.Faces.AddFace(first, first + 1, first + 2, first + 3);
                     else
                     {
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.A));
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.B));
-                        mapped.Vertices.Add(source.Vertices.Point3dAt(f.C));
+                        mapped.Faces.AddFace(first, first + 1, first + 2);
+                        if (face.IsQuad) mapped.Faces.AddFace(first, first + 2, first + 3);
+                    }
 
-                        int vi = mapped.Vertices.Count - 3;
-                        mapped.Faces.AddFace(vi, vi + 1, vi + 2);
-
-                        // UVs
-                        mapped.TextureCoordinates.Add(u0, rv1);
-                        mapped.TextureCoordinates.Add(u1, rv1);
-                        mapped.TextureCoordinates.Add((u0 + u1) * 0.5f, rv0);
-
-                        // Matching vertex colors (original)
-                        vertexColors.Add(faceColor);
-                        vertexColors.Add(faceColor);
-                        vertexColors.Add(faceColor);
+                    if (vertexColors != null)
+                    {
+                        var color = Color.FromArgb(faceColors[i].Ab, faceColors[i].Rb, faceColors[i].Gb, faceColors[i].Bb);
+                        for (int j = first; j < mapped.Vertices.Count; j++) vertexColors.Add(color);
                     }
                 }
 
-                mapped.VertexColors.SetColors(vertexColors.ToArray());
+                if (vertexColors != null) mapped.VertexColors.SetColors(vertexColors.ToArray());
                 mapped.Normals.ComputeNormals();
                 mapped.Compact();
-
                 return mapped;
             }
+
+            internal static BurnedMapProjection PlotMeshTextured(PachMapReceiver result, IReadOnlyList<RhinoObject> imageObjects,
+                BurnedMapProjection previous)
+            {
+                var doc = imageObjects[0].Document;
+                double modelToMeters = GetModelToMetersScale(doc);
+                var imageSources = imageObjects.Select(MapImageSource.FromObject).ToArray();
+                if (previous != null && previous.Matches(result, doc.RuntimeSerialNumber, modelToMeters, doc.ModelAbsoluteTolerance, imageSources))
+                    return previous;
+
+                var images = new List<MapImage>(imageObjects.Count);
+                var sourcesUsed = new List<Guid>(imageObjects.Count);
+                try
+                {
+                    for (int i = 0; i < imageObjects.Count; i++)
+                    {
+                        var image = MapImage.FromObject(imageObjects[i], imageSources[i].Filename);
+                        if (image == null) continue;
+                        images.Add(image);
+                        sourcesUsed.Add(imageObjects[i].Id);
+                    }
+                    if (images.Count == 0)
+                        throw new InvalidOperationException("Select meshes with readable bitmap textures and usable texture coordinates.");
+                    if (images.Count < imageObjects.Count)
+                        Rhino.RhinoApp.WriteLine($"Plot Burned Map: {imageObjects.Count - images.Count} selected meshes have no usable image texture.");
+
+                    return PlotMeshTextured(result, doc, modelToMeters, imageSources, sourcesUsed.ToArray(), images);
+                }
+                finally
+                {
+                    foreach (var image in images) image.Dispose();
+                }
+            }
+
+            private static BurnedMapProjection PlotMeshTextured(PachMapReceiver result, Rhino.RhinoDoc doc, double modelToMeters,
+                MapImageSource[] imageSources, Guid[] sourcesUsed, List<MapImage> images)
+            {
+                using var source = HareMeshToModel(result.Map_Mesh, true);
+                int faceCount = source.Faces.Count;
+                if (faceCount == 0) throw new InvalidOperationException("The acoustic result mesh is empty.");
+
+                var sampleVertices = new Point3d[source.Vertices.Count];
+                bool offset = result.Mesh_Offset && !result.Z_Displacement;
+                double increment = result.increment / modelToMeters;
+                for (int i = 0; i < sampleVertices.Length; i++)
+                {
+                    sampleVertices[i] = source.Vertices.Point3dAt(i);
+                    if (!offset) continue;
+                    var normal = result.Map_Mesh.Vertex_Normals[i];
+                    sampleVertices[i] -= new Vector3d(normal.dx, normal.dy, normal.dz) * increment;
+                }
+
+                int cols = (int)Math.Ceiling(Math.Sqrt(faceCount));
+                int rows = (faceCount + cols - 1) / cols;
+                int cellSize = Math.Clamp(2048 / cols, 4, 64);
+                int width = cols * cellSize;
+                int height = rows * cellSize;
+                using var imageBounds = new RTree();
+                for (int i = 0; i < images.Count; i++)
+                    imageBounds.Insert(images[i].Geometry.GetBoundingBox(true), i);
+                var candidates = new List<int>();
+                EventHandler<RTreeEventArgs> addCandidate = (sender, args) => candidates.Add(args.Id);
+                var projectedPixels = new SKColor[checked(width * height)];
+                bool[] untextured = null;
+                double searchDistance = Math.Max(doc.ModelAbsoluteTolerance * 2, increment * 0.5);
+                double interior = cellSize - 3; // Pixel centers, including a one-pixel gutter at each end.
+                bool overlap = false;
+                bool touching = false;
+                double toleranceSquared = doc.ModelAbsoluteTolerance * doc.ModelAbsoluteTolerance;
+
+
+                for (int i = 0; i < faceCount; i++)
+                {
+                    MeshFace face = source.Faces[i];
+                    var a = sampleVertices[face.A];
+                    var ab = sampleVertices[face.B] - a;
+                    var ac = sampleVertices[face.C] - a;
+                    var ad = sampleVertices[face.D] - a;
+
+                    // Saved maps have geometry but may lack the original receiver spacing and display offset.
+                    double faceSearchDistance = increment > 0 ? searchDistance :
+                        Math.Max(searchDistance, 1.5 * Math.Sqrt(Math.Max(ab.SquareLength, Math.Max(ac.SquareLength, ad.SquareLength))));
+                    var bounds = new BoundingBox(a, a);
+                    bounds.Union(sampleVertices[face.B]);
+                    bounds.Union(sampleVertices[face.C]);
+                    if (face.IsQuad) bounds.Union(sampleVertices[face.D]);
+                    bounds.Inflate(faceSearchDistance);
+                    candidates.Clear();
+                    imageBounds.Search(bounds, addCandidate);
+                    candidates.Sort();
+
+                    int start = i / cols * cellSize * width + i % cols * cellSize;
+
+                    for (int y = 0; y < cellSize; y++)
+                    {
+                        double t = 1 - Math.Clamp((y - 1) / interior, 0, 1);
+                        for (int x = 0; x < cellSize; x++)
+                        {
+                            double u = Math.Clamp((x - 1) / interior, 0, 1);
+                            MapTexelWeights(u, t, face.IsQuad, out double wb, out double wc, out double wd);
+                            int pixel = start + y * width + x;
+                            var position = a + ab * wb + ac * wc + ad * wd;
+                            if (TrySampleMapImages(position, faceSearchDistance, images, candidates, out var imageColor, out double distanceSquared))
+                            {
+                                projectedPixels[pixel] = imageColor;
+                                overlap = true;
+                                if (!offset && !touching) touching = distanceSquared <= toleranceSquared;
+                            }
+                            else
+                            {
+                                untextured ??= new bool[projectedPixels.Length];
+                                untextured[pixel] = true;
+                            }
+                        }
+                    }
+                }
+                if (!overlap) throw new InvalidOperationException("None of the textured meshes overlap the acoustic map.");
+
+                // Prevent the burned copy from fighting the source texture when both surfaces coincide.
+                if (touching)
+                {
+                    double lift = Math.Max(doc.ModelAbsoluteTolerance, increment * 0.001);
+                    for (int i = 0; i < source.Vertices.Count; i++)
+                    {
+                        var normal = source.Normals[i];
+                        var point = source.Vertices.Point3dAt(i) + new Vector3d(normal.X, normal.Y, normal.Z) * lift;
+                        source.Vertices.SetVertex(i, point);
+                    }
+                }
+
+                var mapped = BuildTexturedMapMesh(source, null, cols, rows, cellSize, true);
+                try
+                {
+                    return new BurnedMapProjection(result, doc.RuntimeSerialNumber, modelToMeters, doc.ModelAbsoluteTolerance,
+                        imageSources, sourcesUsed, mapped, source.Faces.ToArray(), source.Vertices.Count, cols, cellSize,
+                        width, height, projectedPixels, untextured);
+                }
+                catch
+                {
+                    mapped.Dispose();
+                    throw;
+                }
+            }
+
+            internal sealed class BurnedMapProjection : IDisposable
+            {
+                public Mesh Mesh { get; }
+                public SKBitmap ImageAtlas { get; }
+                public Guid[] SourcesUsed { get; }
+                private readonly PachMapReceiver result;
+                private readonly uint document;
+                private readonly double modelToMeters;
+                private readonly double modelTolerance;
+                private readonly MapImageSource[] imageSources;
+                private readonly MeshFace[] faces;
+                private readonly int sampleCount;
+                private readonly int columns;
+                private readonly int cellSize;
+                private readonly SKColor[] projectedPixels;
+                private readonly bool[] untextured;
+
+                public BurnedMapProjection(PachMapReceiver result, uint document, double modelToMeters, double modelTolerance,
+                    MapImageSource[] imageSources, Guid[] sourcesUsed, Mesh mesh, MeshFace[] faces, int vertexCount, int columns, int cellSize,
+                    int width, int height, SKColor[] projectedPixels, bool[] untextured)
+                {
+                    this.result = result;
+                    this.document = document;
+                    this.modelToMeters = modelToMeters;
+                    this.modelTolerance = modelTolerance;
+                    this.imageSources = imageSources;
+                    SourcesUsed = sourcesUsed;
+                    Mesh = mesh;
+                    this.faces = faces;
+                    sampleCount = result.Rec_Vertex ? vertexCount : faces.Length;
+                    this.columns = columns;
+                    this.cellSize = cellSize;
+                    this.projectedPixels = untextured == null ? null : projectedPixels;
+                    this.untextured = untextured;
+                    ImageAtlas = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul) { Pixels = projectedPixels };
+                }
+
+                public bool Matches(PachMapReceiver map, uint document, double scale, double tolerance, MapImageSource[] sources)
+                {
+                    return ReferenceEquals(result, map) && this.document == document && scale == modelToMeters &&
+                        tolerance == modelTolerance && imageSources.SequenceEqual(sources);
+                }
+
+                public SKBitmap ColorAtlas(Eto.Drawing.Color[] colors)
+                {
+                    if (colors.Length != sampleCount)
+                        throw new InvalidOperationException("The acoustic colors do not match the result mesh.");
+
+                    int width = ImageAtlas.Width;
+                    var pixels = new SKColor[checked(width * ImageAtlas.Height)];
+                    double interior = cellSize - 3;
+                    for (int i = 0; i < faces.Length; i++)
+                    {
+                        int start = i / columns * cellSize * width + i % columns * cellSize;
+                        if (!result.Rec_Vertex)
+                        {
+                            var flat = colors[i];
+                            var color = new SKColor((byte)flat.Rb, (byte)flat.Gb, (byte)flat.Bb, (byte)flat.Ab);
+                            for (int y = 0; y < cellSize; y++) pixels.AsSpan(start + y * width, cellSize).Fill(color);
+                            continue;
+                        }
+
+                        MeshFace face = faces[i];
+                        var ca = colors[face.A];
+                        var cb = colors[face.B];
+                        var cc = colors[face.C];
+                        var cd = colors[face.D];
+                        for (int y = 0; y < cellSize; y++)
+                        {
+                            double t = 1 - Math.Clamp((y - 1) / interior, 0, 1);
+                            for (int x = 0; x < cellSize; x++)
+                            {
+                                double u = Math.Clamp((x - 1) / interior, 0, 1);
+                                MapTexelWeights(u, t, face.IsQuad, out double wb, out double wc, out double wd);
+                                double wa = 1 - wb - wc - wd;
+                                pixels[start + y * width + x] = new SKColor(
+                                    (byte)Math.Round(wa * ca.Rb + wb * cb.Rb + wc * cc.Rb + wd * cd.Rb),
+                                    (byte)Math.Round(wa * ca.Gb + wb * cb.Gb + wc * cc.Gb + wd * cd.Gb),
+                                    (byte)Math.Round(wa * ca.Bb + wb * cb.Bb + wc * cc.Bb + wd * cd.Bb),
+                                    (byte)Math.Round(wa * ca.Ab + wb * cb.Ab + wc * cc.Ab + wd * cd.Ab));
+                            }
+                        }
+                    }
+
+                    if (untextured != null)
+                    {
+                        // Outside the imagery, retain the acoustic color at every opacity.
+                        for (int i = 0; i < pixels.Length; i++)
+                            if (untextured[i]) projectedPixels[i] = pixels[i];
+                        ImageAtlas.Pixels = projectedPixels;
+                    }
+                    return new SKBitmap(ImageAtlas.Info) { Pixels = pixels };
+                }
+
+                public void Dispose()
+                {
+                    ImageAtlas.Dispose();
+                    Mesh.Dispose();
+                }
+            }
+
+            internal readonly record struct MapImageSource(Guid Id, uint ObjectSerial, uint GeometryCrc, string Filename, long FileLength,
+                DateTime LastWriteUtc, int Channel, uint MappingCrc, Transform MappingTransform, TextureProjectionModes Projection,
+                TextureUvwWrapping WrapU, TextureUvwWrapping WrapV, Transform UvwTransform)
+            {
+                public static MapImageSource FromObject(RhinoObject obj)
+                {
+                    using var material = obj.GetMaterial(true);
+                    using var texture = material?.GetBitmapTexture();
+                    var source = new MapImageSource(obj.Id, obj.RuntimeSerialNumber, obj.Geometry.DataCRC(0), null, 0, default, 0, 0,
+                        Transform.Identity, default, default, default, Transform.Identity);
+                    if (texture == null || !texture.Enabled || string.IsNullOrWhiteSpace(texture.FileName)) return source;
+
+                    var doc = obj.Document;
+                    string filename = doc.FindFile(texture.FileName);
+                    if (!File.Exists(filename)) doc.Bitmaps.Find(texture.FileName, true, out filename);
+                    if (!File.Exists(filename)) return source;
+
+                    var file = new FileInfo(filename);
+                    using var mapping = obj.GetTextureMapping(texture.MappingChannelId, out Transform mappingTransform);
+                    return source with
+                    {
+                        Filename = file.FullName,
+                        FileLength = file.Length,
+                        LastWriteUtc = file.LastWriteTimeUtc,
+                        Channel = texture.MappingChannelId,
+                        MappingCrc = mapping?.DataCRC(0) ?? 0,
+                        MappingTransform = mapping == null ? Transform.Identity : mappingTransform,
+                        Projection = texture.ProjectionMode,
+                        WrapU = texture.WrapU,
+                        WrapV = texture.WrapV,
+                        UvwTransform = texture.ApplyUvwTransform ? texture.UvwTransform : Transform.Identity
+                    };
+                }
+            }
+
+            private static bool TrySampleMapImages(Point3d position, double searchDistance, List<MapImage> images,
+                List<int> candidates, out SKColor color, out double distanceSquared)
+            {
+                MapImage nearest = null;
+                MeshPoint nearestPoint = null;
+                distanceSquared = double.PositiveInfinity;
+                foreach (int index in candidates)
+                {
+                    var image = images[index];
+                    var sample = image.Geometry.ClosestMeshPoint(position, searchDistance);
+                    if (sample == null) continue;
+                    double distance = sample.Point.DistanceToSquared(position);
+                    if (distance >= distanceSquared) continue;
+                    nearest = image;
+                    nearestPoint = sample;
+                    distanceSquared = distance;
+                    if (distance == 0) break;
+                }
+
+                color = nearest == null ? default : nearest.Sample(nearestPoint);
+                return nearest != null;
+            }
+
+            private sealed class MapImage : IDisposable
+            {
+                public Mesh Geometry { get; }
+                private readonly Point3d[] coordinates;
+                private readonly SKColor[] pixels;
+                private readonly int width;
+                private readonly int height;
+                private readonly bool repeatU;
+                private readonly bool repeatV;
+
+                private MapImage(Mesh geometry, Point3d[] coordinates, SKBitmap bitmap, Texture texture)
+                {
+                    Geometry = geometry;
+                    this.coordinates = coordinates;
+                    pixels = bitmap.Pixels;
+                    width = bitmap.Width;
+                    height = bitmap.Height;
+                    repeatU = texture.WrapU == TextureUvwWrapping.Repeat;
+                    repeatV = texture.WrapV == TextureUvwWrapping.Repeat;
+                }
+
+                public static MapImage FromObject(RhinoObject obj, string filename)
+                {
+                    if (filename == null || obj.Geometry is not Mesh mesh || mesh.Faces.Count == 0) return null;
+                    using var material = obj.GetMaterial(true);
+                    using var texture = material?.GetBitmapTexture();
+                    if (texture == null) return null;
+
+                    using var bitmap = SKBitmap.Decode(filename);
+                    if (bitmap == null) return null;
+
+                    var geometry = mesh.DuplicateMesh();
+                    try
+                    {
+                        geometry.SetCachedTextureCoordinatesFromMaterial(obj, material);
+                        var cached = geometry.GetCachedTextureCoordinates(obj, texture);
+                        var uv = new Point3d[geometry.Vertices.Count];
+                        if (cached != null && cached.Count == uv.Length) cached.CopyTo(uv, 0);
+                        else if (geometry.TextureCoordinates.Count == uv.Length)
+                        {
+                            for (int i = 0; i < uv.Length; i++)
+                            {
+                                var point = geometry.TextureCoordinates[i];
+                                uv[i] = new Point3d(point.X, point.Y, 0);
+                            }
+                        }
+                        else return null;
+
+                        if (texture.ApplyUvwTransform)
+                        {
+                            var transform = texture.UvwTransform;
+                            for (int i = 0; i < uv.Length; i++) uv[i].Transform(transform);
+                        }
+
+                        var image = new MapImage(geometry, uv, bitmap, texture);
+                        geometry = null;
+                        return image;
+                    }
+                    finally { geometry?.Dispose(); }
+                }
+
+                public SKColor Sample(MeshPoint sample)
+                {
+                    MeshFace face = Geometry.Faces[sample.FaceIndex];
+                    var weights = sample.T;
+                    double u = weights[0] * coordinates[face.A].X + weights[1] * coordinates[face.B].X +
+                        weights[2] * coordinates[face.C].X + weights[3] * coordinates[face.D].X;
+                    double v = weights[0] * coordinates[face.A].Y + weights[1] * coordinates[face.B].Y +
+                        weights[2] * coordinates[face.C].Y + weights[3] * coordinates[face.D].Y;
+                    int x = ImageCoordinate(u, repeatU, width);
+                    int y = height - 1 - ImageCoordinate(v, repeatV, height);
+                    return pixels[y * width + x];
+                }
+
+                private static int ImageCoordinate(double value, bool repeat, int length)
+                {
+                    value = repeat ? value - Math.Floor(value) : Math.Clamp(value, 0, 1);
+                    return Math.Min(length - 1, (int)(value * length));
+                }
+
+                public void Dispose()
+                {
+                    Geometry.Dispose();
+                }
+            }
+
+            private static void MapTexelWeights(double u, double t, bool quad, out double wb, out double wc, out double wd)
+            {
+                if (quad)
+                {
+                    wb = Math.Max(0, u - t);
+                    wc = Math.Min(u, t);
+                    wd = Math.Max(0, t - u);
+                }
+                else
+                {
+                    // Extend the nearest edge texel into the unused parts of the cell.
+                    wb = Math.Clamp(u - 0.5 * t, 0, 1 - t);
+                    wc = t;
+                    wd = 0;
+                }
+            }
+
+            internal static void WriteMapTexture(SKBitmap imageAtlas, SKBitmap colorAtlas, int opacity, string filename)
+            {
+                using var bitmap = new SKBitmap(imageAtlas.Info);
+                using (var canvas = new SKCanvas(bitmap))
+                using (var tint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(255 * opacity / 100.0)) })
+                {
+                    canvas.Clear(SKColors.Transparent);
+                    canvas.DrawBitmap(imageAtlas, 0, 0);
+                    canvas.DrawBitmap(colorAtlas, 0, 0, tint);
+                }
+                using var pixels = bitmap.PeekPixels();
+                using var stream = File.Create(filename);
+                if (!pixels.Encode(stream, new SKPngEncoderOptions(SKPngEncoderFilterFlags.NoFilters, 1)))
+                    throw new IOException("The map texture could not be written.");
+            }
+
+            internal static void AddBurnedMap(Rhino.RhinoDoc doc, Mesh mesh, SKBitmap imageAtlas, SKBitmap colorAtlas, int opacity)
+            {
+                string folder = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+                    "Pachyderm", "Map Textures");
+                Directory.CreateDirectory(folder);
+                string filename = Path.Combine(folder, $"PachydermMap_{Guid.NewGuid():N}.png");
+                int bitmap = -1;
+                int materialIndex = -1;
+                uint undo = doc.BeginUndoRecord("Plot Burned Map");
+                try
+                {
+                    WriteMapTexture(imageAtlas, colorAtlas, opacity, filename);
+                    bitmap = doc.Bitmaps.AddBitmap(filename, false);
+                    if (bitmap < 0) throw new InvalidOperationException("Rhino could not store the map texture in the document.");
+
+                    using var material = new Rhino.DocObjects.Material { Name = "Pachyderm Burned Map", DiffuseColor = Color.White };
+                    if (!material.SetBitmapTexture(filename)) throw new InvalidOperationException("Rhino could not create the map material.");
+                    materialIndex = doc.Materials.Add(material);
+                    if (materialIndex < 0) throw new InvalidOperationException("Rhino could not store the map material.");
+
+                    using var attributes = new ObjectAttributes
+                    {
+                        Name = "Pachyderm Burned Map",
+                        MaterialSource = ObjectMaterialSource.MaterialFromObject,
+                        MaterialIndex = materialIndex,
+                        WireDensity = -1
+                    };
+                    var displayMode = Rhino.Display.DisplayModeDescription.GetDisplayMode(Rhino.Display.DisplayModeDescription.RenderedId);
+                    if (displayMode != null) attributes.SetDisplayModeOverride(displayMode);
+                    if (doc.Objects.AddMesh(mesh, attributes) == Guid.Empty)
+                        throw new InvalidOperationException("Rhino could not add the burned map to the document.");
+                }
+                catch
+                {
+                    if (materialIndex >= 0) doc.Materials.DeleteAt(materialIndex);
+                    if (bitmap >= 0) doc.Bitmaps.DeleteBitmap(filename);
+                    if (File.Exists(filename)) File.Delete(filename);
+                    throw;
+                }
+                finally
+                {
+                    if (undo != 0) doc.EndUndoRecord(undo);
+                }
+            }
+
 
             /// <summary>
             /// Boosts the texture color: optional HSV saturation/value boost + optional gamma lift.
