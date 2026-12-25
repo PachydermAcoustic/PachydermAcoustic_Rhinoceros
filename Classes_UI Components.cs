@@ -26,7 +26,6 @@ using Eto.Forms;
 using Rhino.UI;
 using System.Runtime.CompilerServices;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 namespace Pachyderm_Acoustic
 {
@@ -47,8 +46,11 @@ namespace Pachyderm_Acoustic
             public event EventHandler Update;
             List<CheckBox> SrcBoxes = new List<CheckBox>();
 
-            public SourceListBox()
+            private readonly Rhino.RhinoDoc document;
+
+            public SourceListBox(Rhino.RhinoDoc document)
             {
+                this.document = document;
                 Sources = new ContextMenu();
                 DelayMod = new ButtonMenuItem();
                 PowerMod = new ButtonMenuItem();
@@ -161,7 +163,7 @@ namespace Pachyderm_Acoustic
 
                 if (SrcID.Count < 1) return;
                 Pachyderm_Acoustic.SourcePowerMod mod = new SourcePowerMod(ResultAt(DS, SrcID[0])?.SWL ?? ResultAt(Rec, SrcID[0])?.SWL);
-                mod.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, this);
+                mod.ShowSemiModal(document, this);
                 if (mod.accept)
                 {
                     foreach (int i in SrcID)
@@ -177,14 +179,14 @@ namespace Pachyderm_Acoustic
                             if (factor == null) factor = Rec[i].PowerModFactor(mod.Power);
                             Rec[i].Set_Power(factor);
                             Pachyderm_Acoustic.ProgressBox VB = new ProgressBox("Creating Filter...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(document);
                             if (Rec[i].HasFilter()) Rec[i].Create_Filter(VB);
                             VB.Close();
                         }
                         if (ResultAt(IS, i) != null && factor != null)
                         {
                             Pachyderm_Acoustic.ProgressBox VB = new ProgressBox("Building Image Source Paths...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(document);
                             IS[i].Set_Power(factor);
                             IS[i].Create_Filter(mod.Power, 16384, VB);
                             VB.Close();
@@ -1129,83 +1131,22 @@ namespace Pachyderm_Acoustic
 
         public class HelpMenu : MenuSegmentedItem
         {
-            public HelpMenu()
+            public HelpMenu(Control owner)
             {
                 Text = "Help";
                 Menu = new ContextMenu();
                 foreach (var item in Pachyderm_Acoustic.Utilities.PachydermHelp.CreateItems(
-                    () => new PachSplash(0).ShowModal(),
-                    () => AskToolStripMenuItem_Click(this, EventArgs.Empty),
-                    () => SOFAToolStripMenuItem_Click(this, EventArgs.Empty)))
+                    () => new PachSplash(0).ShowModal(owner), Ask))
                     Menu.Items.Add(item);
-            }
 
-            private void AskToolStripMenuItem_Click(object sender, EventArgs e)
-            {
-                Eto.Forms.MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow, "Need to ask a question or report a bug? Feel free, but remember to be respectful at all times. Sending you to Serengeti now. Make sure to add '@Arthur' in your new topic's message body, in order to ensure that the developer will see your message.", "Need to ask...?");
-
-                string frameworkDescription = RuntimeInformation.FrameworkDescription;
-
-                if (frameworkDescription.Contains(".NET Framework"))
+                void Ask()
                 {
-                    System.Diagnostics.Process.Start("https://discourse.mcneel.com/");
-                }
-                else if (frameworkDescription.Contains(".NET"))
-                {
-                    System.Diagnostics.Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "https://discourse.mcneel.com/",
-                        UseShellExecute = true
-                    });
+                    MessageBox.Show(owner, "Need to ask a question or report a bug? Feel free, but remember to be respectful at all times. " +
+                        "Sending you to Serengeti now. Make sure to add '@Arthur' in your new topic's message body, " +
+                        "in order to ensure that the developer will see your message.", "Need to ask...?");
+                    Process.Start(new ProcessStartInfo("https://discourse.mcneel.com/") { UseShellExecute = true });
                 }
             }
-
-            [DllImport("hdf5.dll", SetLastError = true)]
-            private static extern bool H5open();
-            private void SOFAToolStripMenuItem_Click(object sender, EventArgs e)
-            {
-                string frameworkDescription = RuntimeInformation.FrameworkDescription;
-
-                try
-                {
-                    H5open();
-                }
-                catch (DllNotFoundException)
-                {
-                    var result = MessageBox.Show("HDF5 library is not installed. Would you like to download it now?", "HDF5 Not Found", MessageBoxButtons.YesNo);
-                    if (result == DialogResult.Yes)
-                    {
-                        string url = "https://www.hdfgroup.org/downloads/hdf5/";
-                        if (frameworkDescription.Contains(".NET Framework"))
-                        {
-                            Process.Start(url);
-                        }
-                        else if (frameworkDescription.Contains(".NET"))
-                        {
-                            Process.Start(new ProcessStartInfo
-                            {
-                                FileName = url,
-                                UseShellExecute = true
-                            });
-                            return;
-                        }
-                    }
-                }
-
-                if (frameworkDescription.Contains(".NET Framework"))
-                {
-                    Process.Start("https://www.sofaconventions.org/mediawiki/index.php/Files");
-                }
-                else if (frameworkDescription.Contains(".NET"))
-                {
-                    System.Diagnostics.Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "https://www.sofaconventions.org/mediawiki/index.php/Files",
-                        UseShellExecute = true
-                    });
-                }
-            }
-
         }
 
         public class Oct_Slider : TableRow

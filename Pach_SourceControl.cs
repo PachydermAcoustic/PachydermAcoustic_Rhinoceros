@@ -252,7 +252,7 @@ namespace Pachyderm_Acoustic
                     double[] levels = Utilities.AcousticalMath.ConvertBandEnergy(Utilities.PachTools.DecodeSourcePower(Objects[0].Geometry.GetUserString("SWL")).Select(v => Math.Pow(10, v / 10)).ToArray(), true).Select(v => 10 * Math.Log10(v)).ToArray();
                     using (SourcePowerMod editor = new SourcePowerMod(levels))
                     {
-                        editor.ShowModal(Rhino.UI.RhinoEtoApp.MainWindow);
+                        editor.ShowModal(this);
                         if (!editor.accept) return;
                         for (int i = 0; i < Objects.Count; i++)
                         {
@@ -603,7 +603,7 @@ namespace Pachyderm_Acoustic
 
                     try
                     {
-                        L = CLF_Read.SecureAccess.ReadAny(Rhino.UI.RhinoEtoApp.MainWindow);
+                        L = CLF_Read.SecureAccess.ReadAny(ParentWindow);
                         if (L == null)
                         {
                             SourceType.SelectedIndex = 0;
@@ -725,7 +725,7 @@ namespace Pachyderm_Acoustic
                 {
                     Eto.Forms.OpenFileDialog OF = new Eto.Forms.OpenFileDialog();
 
-                    if (OF.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Cancel)
+                    if (OF.ShowDialog(this) == Eto.Forms.DialogResult.Cancel)
                     {
                         SourceType.SelectedIndex = 0;
                         ClearSpeakerPatternConduit();
@@ -749,7 +749,7 @@ namespace Pachyderm_Acoustic
                     OF.Filters.Add("All Files|");
                     OF.CurrentFilterIndex = 0;
 
-                    if (OF.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) != Eto.Forms.DialogResult.Cancel)
+                    if (OF.ShowDialog(this) != Eto.Forms.DialogResult.Cancel)
                     {
                         CODES = Balloon.Read_Generic(OF.FileName);
 

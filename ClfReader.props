@@ -1,0 +1,11 @@
+<Project>
+  <!-- Prefer the separate reader project when available to developers. -->
+  <PropertyGroup>
+    <ClfReaderProject Condition="'$(ClfReaderProject)' == ''">$(MSBuildThisFileDirectory)../CLF_Read_v2.n7/CLF_Read/CLF_Read.csproj</ClfReaderProject>
+    <ClfReaderAssembly Condition="'$(ClfReaderAssembly)' == ''">$(MSBuildThisFileDirectory)../PachydermAcoustic_Universal/Pachyderm_Acoustic_Universal/Resources/CLF_Read.dll</ClfReaderAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(ClfReaderProject)" Condition="Exists('$(ClfReaderProject)')" />
+    <Reference Include="CLF_Read" HintPath="$(ClfReaderAssembly)" Condition="!Exists('$(ClfReaderProject)')" Private="true" />
+  </ItemGroup>
+</Project>

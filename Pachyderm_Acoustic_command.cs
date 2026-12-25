@@ -320,7 +320,7 @@ namespace Pachyderm_Acoustic
             protected override Result RunCommand(Rhino.RhinoDoc doc, RunMode mode)
             {
                 Pach_Absorption_Designer PAD = new Pach_Absorption_Designer();
-                PAD.ShowModal();
+                PAD.ShowModal(Rhino.UI.RhinoEtoApp.MainWindowForDocument(doc));
                 return Result.Success;
             }
         }

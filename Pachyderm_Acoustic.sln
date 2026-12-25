@@ -5,13 +5,19 @@ VisualStudioVersion = 17.14.37012.4 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_Acoustic", "Pachyderm_Acoustic.csproj", "{3EE4FD69-312E-479C-B4E7-E807F711F7EA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScottPlot", "..\ScottPlot\src\ScottPlot5\ScottPlot5\ScottPlot.csproj", "{11957613-DC8D-C4A9-438F-C0F24935D75C}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hare", "..\Hare\Hare.csproj", "{7DDF9BFD-B5C8-D94F-87AC-88BF0F5B4C76}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScottPlot.Eto", "..\ScottPlot\src\ScottPlot5\ScottPlot5 Controls\ScottPlot.Eto\ScottPlot.Eto.csproj", "{864C2104-CD14-556B-6AED-22D7BB0C8FE5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_Acoustic_Universal", "..\PachydermAcoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj", "{5D18DE4E-5829-49B8-2387-881A28474D76}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_Acoustic_Universal", "..\PachydermAcoustic_Core\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj", "{5D18DE4E-5829-49B8-2387-881A28474D76}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PachydermGH", "..\PachydermAcoustic_Grasshopper\PachydermAcoustic_Grasshopper1\PachydermGH.csproj", "{E2390CB4-5710-E161-7888-CAF62202FAFC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PachydermGH2", "..\PachydermAcoustic_Grasshopper\PachydermAcoustic_Grasshopper2\Pachyderm_GH2\PachydermGH2.csproj", "{AF176EEF-A3D1-1D2D-618F-5633E087AA10}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_Noise_Control", "..\Pachyderm_Noise_Control\Pachyderm_Noise_Control\Pachyderm_Noise_Control.csproj", "{4789F00E-54F0-4B43-8DA6-CA2617333827}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_NoiseGH", "..\Pachyderm_Noise_Control\Pachyderm_NoiseGH\Pachyderm_NoiseGH.csproj", "{5029678F-D0F6-F8E1-7050-3EEDB30FB1EA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pachyderm_NoiseGH2", "..\Pachyderm_Noise_Control\Pachyderm_NoiseGH2\Pachyderm_NoiseGH2.csproj", "{3714B2D1-5EF9-4119-8659-2101810A3F4F}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -23,22 +29,34 @@ Global
 		{3EE4FD69-312E-479C-B4E7-E807F711F7EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3EE4FD69-312E-479C-B4E7-E807F711F7EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3EE4FD69-312E-479C-B4E7-E807F711F7EA}.Release|Any CPU.Build.0 = Release|Any CPU
-		{11957613-DC8D-C4A9-438F-C0F24935D75C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{11957613-DC8D-C4A9-438F-C0F24935D75C}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{11957613-DC8D-C4A9-438F-C0F24935D75C}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{11957613-DC8D-C4A9-438F-C0F24935D75C}.Release|Any CPU.Build.0 = Release|Any CPU
 		{7DDF9BFD-B5C8-D94F-87AC-88BF0F5B4C76}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{7DDF9BFD-B5C8-D94F-87AC-88BF0F5B4C76}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7DDF9BFD-B5C8-D94F-87AC-88BF0F5B4C76}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7DDF9BFD-B5C8-D94F-87AC-88BF0F5B4C76}.Release|Any CPU.Build.0 = Release|Any CPU
-		{864C2104-CD14-556B-6AED-22D7BB0C8FE5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{864C2104-CD14-556B-6AED-22D7BB0C8FE5}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{864C2104-CD14-556B-6AED-22D7BB0C8FE5}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{864C2104-CD14-556B-6AED-22D7BB0C8FE5}.Release|Any CPU.Build.0 = Release|Any CPU
 		{5D18DE4E-5829-49B8-2387-881A28474D76}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{5D18DE4E-5829-49B8-2387-881A28474D76}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5D18DE4E-5829-49B8-2387-881A28474D76}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5D18DE4E-5829-49B8-2387-881A28474D76}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2390CB4-5710-E161-7888-CAF62202FAFC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2390CB4-5710-E161-7888-CAF62202FAFC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2390CB4-5710-E161-7888-CAF62202FAFC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2390CB4-5710-E161-7888-CAF62202FAFC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AF176EEF-A3D1-1D2D-618F-5633E087AA10}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AF176EEF-A3D1-1D2D-618F-5633E087AA10}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AF176EEF-A3D1-1D2D-618F-5633E087AA10}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AF176EEF-A3D1-1D2D-618F-5633E087AA10}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4789F00E-54F0-4B43-8DA6-CA2617333827}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4789F00E-54F0-4B43-8DA6-CA2617333827}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4789F00E-54F0-4B43-8DA6-CA2617333827}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4789F00E-54F0-4B43-8DA6-CA2617333827}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5029678F-D0F6-F8E1-7050-3EEDB30FB1EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5029678F-D0F6-F8E1-7050-3EEDB30FB1EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5029678F-D0F6-F8E1-7050-3EEDB30FB1EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5029678F-D0F6-F8E1-7050-3EEDB30FB1EA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3714B2D1-5EF9-4119-8659-2101810A3F4F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3714B2D1-5EF9-4119-8659-2101810A3F4F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3714B2D1-5EF9-4119-8659-2101810A3F4F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3714B2D1-5EF9-4119-8659-2101810A3F4F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

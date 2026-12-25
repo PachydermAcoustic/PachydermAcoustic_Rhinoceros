@@ -261,7 +261,7 @@ namespace Pachyderm_Acoustic
             private Eto.Forms.SelectFolderDialog FileLocation = new Eto.Forms.SelectFolderDialog();
             private void OpenFolder_Click(object sender, System.EventArgs e)
             {
-                if (FileLocation.ShowDialog(RhinoEtoApp.MainWindow) == DialogResult.Ok)
+                if (FileLocation.ShowDialog(this) == DialogResult.Ok)
                 {
                     Folder_Status.Text = FileLocation.Directory;
                 }
@@ -469,7 +469,8 @@ namespace Pachyderm_Acoustic
                         }
                         else number = j.ToString();
 
-                        Rhino.RhinoApp.RunScript("-ViewCaptureToFile " + Folder_Status.Text + "\\"[0] + "frame" + number + ".jpg Width=1280 Height=720 DrawGrid=No Enter", true);
+                        string framePath = System.IO.Path.Combine(Folder_Status.Text, "frame" + number + ".jpg");
+                        Rhino.RhinoApp.RunScript($"-ViewCaptureToFile \"{framePath}\" Width=1280 Height=720 DrawGrid=No Enter", true);
                     }
                     /////////////////////////
                     Time_Preview.Text = (CO_TIME.Value * j / max).ToString();

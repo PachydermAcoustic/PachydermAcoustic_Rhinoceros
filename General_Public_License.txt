@@ -14,16 +14,24 @@ You should have received a copy of the GNU General Public License along with thi
 
 Third-party notices and host platform:
 
-This program uses Math.NET Numerics, which is distributed under the MIT License. Its copyright and license notices remain applicable and must be retained when redistributing the library.
+SOFA file support uses PureHDF 2.2.0 by Apollo3zehn (MIT).
+Copyright (c) [2022] [Apollo3zehn]. See ThirdParty/PureHDF-LICENSE.txt.
+Math.NET Numerics 5.0.0 (MIT). Copyright (c) 2002-2022 Math.NET.
+See ThirdParty/MathNet.Numerics-LICENSE.txt.
+Audio playback uses miniaudio 0.11.26 by David Reid (MIT-0).
+FFTW is distributed under GPL version 2 or later. See ThirdParty/FFTW-COPYRIGHT.txt
+and ThirdParty/FFTW-COPYING.txt. The FFTWSharp wrapper is credited to Tamasz Szalay.
 
-https://github.com/mathnet/mathnet-numerics/blob/master/LICENSE.md
+The following notices accompany the Rhino plug-in in misc.
+FFMpegCore 5.5.0 and Instances 3.1.0 (MIT) use FFMpegCore-LICENSE.txt and Instances-LICENSE.txt.
+SkiaSharp and HarfBuzzSharp (MIT) use SkiaSharp-LICENSE.txt.
+ScottPlot 5.1.59 (MIT) includes ScottPlot-LICENSE.txt and ScottPlot-NOTICES.txt.
+Microsoft .NET support packages use DotNet-LICENSE.txt and the DotNet-*-NOTICES.txt files.
 
 Rhinoceros is the host platform for Pachyderm-Acoustic. This program uses the RhinoCommon and Grasshopper libraries supplied with Rhinoceros. Pachyderm-Acoustic depends fundamentally on the use of Rhinoceros and Grasshopper, and so RhinoCommon and Grasshopper are assumed to be "System Libraries" as defined by the GPL, and thus are excluded from this license. These platform libraries remain subject to their own licenses; this notice does not grant rights to redistribute them.
 Please contact McNeel & Associates for further information.
 
 https://www.rhino3d.com/
-
-This program uses ScottPlot for plotting. ScottPlot is distributed under the MIT License; see misc/ScottPlot-LICENSE.txt for its copyright and license notice.
 
 This program also uses Hare, a library for raytracing released under the GNU GPL, version 3 or any later version.
 

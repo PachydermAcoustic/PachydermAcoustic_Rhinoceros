@@ -177,8 +177,11 @@ namespace Pachyderm_Acoustic
             private Label OutLbl;
             private Button OpenFolder;
 
-            public Pach_Mapping_Control()
+            private readonly Rhino.RhinoDoc panelDocument;
+
+            public Pach_Mapping_Control(Rhino.RhinoDoc document)
             {
+                panelDocument = document;
                 this.tabsPrime = new TabControl();
                 this.tabCalculation = new TabPage();
                 this.Select_Map = new Button();
@@ -266,7 +269,7 @@ namespace Pachyderm_Acoustic
                 this.Coherent = new RadioButton();
                 this.Incoherent = new RadioButton();
                 this.Incoherent.Checked = true;
-                this.SourceList = new SourceListBox();
+                this.SourceList = new SourceListBox(panelDocument);
 
                 FileMenu = new SegmentedButton();
                 this.fileToolStripMenuItem = new MenuSegmentedItem();
@@ -281,7 +284,7 @@ namespace Pachyderm_Acoustic
                 this.fileToolStripMenuItem.Menu.Items.Add(this.openDataToolStripMenuItem);
                 this.fileToolStripMenuItem.Menu.Items.Add(this.saveDataToolStripMenuItem);
                 FileMenu.Items.Add(fileToolStripMenuItem);
-                FileMenu.Items.Add(new HelpMenu());
+                FileMenu.Items.Add(new HelpMenu(this));
                 DynamicLayout File = new DynamicLayout();
                 File.AddRow(FileMenu, null);
                 PrimaryLayout.AddRow(File);
@@ -1020,7 +1023,7 @@ namespace Pachyderm_Acoustic
                     }
 
                     ConvergenceProgress CP = new ConvergenceProgress(new System.Threading.CancellationTokenSource(), 1000);
-                    if (!Spec_Rays.Checked) CP.Show(); //Rhino.UI.Panels.OpenPanel(new Guid("79B97A26-CEBC-4FA8-8275-9D961ADF1772"));//new System.Threading.Thread(() => {  }).Start();
+                    if (!Spec_Rays.Checked) CP.Show(panelDocument); //Rhino.UI.Panels.OpenPanel(new Guid("79B97A26-CEBC-4FA8-8275-9D961ADF1772"));//new System.Threading.Thread(() => {  }).Start();
 
                     SplitRayTracer RT = SplitRayTracer.Create(Source[s_id], Map[s_id], Flex_Scene, CutOffLength(), new int[2] { 0, Map[s_id].Third_Oct ? 23 : 7 }, imageOrder, Minimum_Convergence.Checked ? -1 : DetailedConvergence.Checked ? 0 : (int)RT_Count.Value, CP);
 
@@ -1046,7 +1049,7 @@ namespace Pachyderm_Acoustic
                     else
                     {
                         ProgressBox progress = new ProgressBox("Adding direct sound and image sources to the map...");
-                        progress.Show();
+                        progress.Show(panelDocument);
                         try
                         {
                             await Task.Run(() => Map[s_id].AddDirect(Direct_Data, Source[s_id], images));
@@ -2254,7 +2257,7 @@ namespace Pachyderm_Acoustic
                 of.Filters.Add("Pachyderm Mapping Data File (*.pachm)|*.pachm");
                 of.Filters.Add("All Files|");
                 of.CurrentFilterIndex = 0;
-                if (of.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (of.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     if (Map != null)
                     {
@@ -2270,7 +2273,7 @@ namespace Pachyderm_Acoustic
                 of.Filters.Add("All Files|");
                 of.CurrentFilterIndex = 0;
 
-                if (of.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (of.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     PachMapReceiver[] RT_IN = new PachMapReceiver[0];
                     var doc = Rhino.RhinoDoc.ActiveDoc;
@@ -2722,7 +2725,7 @@ namespace Pachyderm_Acoustic
 
                     using var dialog = new Eto.Forms.SaveFileDialog { Title = "Export parameter results", FileName = "parameter-results.csv" };
                     dialog.Filters.Add(new FileFilter("CSV file", ".csv"));
-                    if (dialog.ShowDialog(RhinoEtoApp.MainWindow) != DialogResult.Ok) return;
+                    if (dialog.ShowDialog(this) != DialogResult.Ok) return;
                     if (Map?.FirstOrDefault() != map || !Calculate.Enabled || Rhino.RhinoDoc.ActiveDoc?.RuntimeSerialNumber != doc.RuntimeSerialNumber)
                     {
                         splSummary.Text = "Map or document changed during point selection.";
@@ -3318,7 +3321,7 @@ namespace Pachyderm_Acoustic
                         {
                             Linear_Phase = Audio.Pach_SP.Filter is Audio.Pach_SP.Linear_Phase_System;
                             ProgressBox VB = new ProgressBox("Creating Impulse Responses...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(panelDocument);
                             for (int i = 0; i < this.Map.Length; i++) this.Map[i].Create_Filter(VB); //this.Map[i].Create_Pressure(Map[i].SWL);
                             VB.Close();
                         }
@@ -3455,7 +3458,7 @@ namespace Pachyderm_Acoustic
 
                     receiverSetup = new Form
                     {
-                        Title = "Mapping Receiver Setup", Owner = RhinoEtoApp.MainWindow,
+                        Title = "Mapping Receiver Setup",
                         ClientSize = new Size(660, 405), MinimumSize = new Size(620, 420), Resizable = true,
                         Content = layout
                     };
@@ -3465,7 +3468,7 @@ namespace Pachyderm_Acoustic
                 if (receiverSetup.Visible)
                     Update_Receiver_Preview(this, EventArgs.Empty);
                 else
-                    receiverSetup.Show();
+                    receiverSetup.Show(panelDocument);
                 receiverSetup.Focus();
             }
 

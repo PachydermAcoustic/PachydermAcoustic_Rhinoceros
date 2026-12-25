@@ -947,7 +947,8 @@ namespace Pachyderm_Acoustic
                         }
                         else number = j.ToString();
 
-                        Rhino.RhinoApp.RunScript("-ViewCaptureToFile " + Folder_Status.Text + "\\"[0] + "frame" + number + ".jpg Width=1280 Height=720 DrawGrid=No Enter", true);
+                        string framePath = System.IO.Path.Combine(Folder_Status.Text, "frame" + number + ".jpg");
+                        Rhino.RhinoApp.RunScript($"-ViewCaptureToFile \"{framePath}\" Width=1280 Height=720 DrawGrid=No Enter", true);
                     }
                     /////////////////////////
                 });
@@ -996,19 +997,21 @@ namespace Pachyderm_Acoustic
             private void Output_Click(object sender, EventArgs e)
             {
                 Eto.Forms.SelectFolderDialog sf = new Eto.Forms.SelectFolderDialog();
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     for (int i = 0; i < FDTD.zDim; i++)
                     {
-                        System.Drawing.Bitmap BM = new System.Drawing.Bitmap(FDTD.xDim, FDTD.yDim);
+                        using var bitmap = new SkiaSharp.SKBitmap(FDTD.xDim, FDTD.yDim);
                         for (int j = 0; j < FDTD.xDim; j++)
                             for (int k = 0; k < FDTD.yDim; k++)
                             {
                                 int V = (int)(255 * (20 * Math.Log10(FDTD.P(j, k, i) / 0.00002) / 200));
                                 V = (V > 200) ? 200 : (V < 0) ? 0 : V;
-                                BM.SetPixel(j, k, System.Drawing.Color.FromArgb(255, V, V, V));
+                                bitmap.SetPixel(j, k, new SkiaSharp.SKColor((byte)V, (byte)V, (byte)V));
                             }
-                        BM.Save(sf.Directory + "\\" + i.ToString() + ".png", System.Drawing.Imaging.ImageFormat.Png);
+                        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                        using var output = System.IO.File.Create(System.IO.Path.Combine(sf.Directory, i + ".png"));
+                        png.SaveTo(output);
                     }
                 }
             }
@@ -1344,7 +1347,7 @@ namespace Pachyderm_Acoustic
 
                 SaveCSV.Filters.Add(" Comma Separated Value (*.csv) |*.csv");
 
-                if (SaveCSV.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok)
+                if (SaveCSV.ShowDialog(this) == DialogResult.Ok)
                 {
                     System.IO.TextWriter tw = new System.IO.StreamWriter(System.IO.File.Open(SaveCSV.FileName, System.IO.FileMode.Create));
                     tw.WriteLine("Frequency(hz.), 2d Scattering Coef, X Scattering Coef, Y Scattering Coef");
@@ -1374,7 +1377,7 @@ namespace Pachyderm_Acoustic
                     for (int c = 0; c < result_signals.Length; c++) RR[c][j] = (j > result_signals[c].Length - 1) ? 0 : (float)result_signals[c][j];
                 }
 
-                if (SaveWave.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok)
+                if (SaveWave.ShowDialog(this) == DialogResult.Ok)
                 {
                     Audio.Pach_SP.Wave.Write(RR, (int)eigenSampleRate, SaveWave.FileName, 24);
                 }
@@ -1406,7 +1409,7 @@ namespace Pachyderm_Acoustic
             private Eto.Forms.SelectFolderDialog FileLocation = new SelectFolderDialog();
             private void SetFolder_Click(object sender, EventArgs e)
             {
-                if (FileLocation.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok)
+                if (FileLocation.ShowDialog(this) == DialogResult.Ok)
                 {
                     Folder_Status.Text = FileLocation.Directory;
                 }

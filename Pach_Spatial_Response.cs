@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Eto.Forms;
 using Rhino;
+using Rhino.UI;
 using Rhino.Commands;
 using Rhino.Display;
 using Rhino.Geometry;
@@ -51,7 +52,7 @@ namespace Pachyderm_Acoustic.UI
                 receivers = maps.First(m => m != null).Origins();
                 direct = null; images = null;
             }
-            new SpatialResponseForm(doc, receivers, direct, images, rays).Show();
+            new SpatialResponseForm(doc, receivers, direct, images, rays).Show(doc);
             return Result.Success;
         }
     }
@@ -127,7 +128,7 @@ namespace Pachyderm_Acoustic.UI
         internal SpatialResponseForm(RhinoDoc doc, Hare.Geometry.Point[] positions, Direct_Sound[] direct, ImageSourceData[] images, Receiver_Bank[] rays)
         {
             this.doc = doc; this.positions = positions; this.direct = direct; this.images = images; this.rays = rays;
-            Title = "Pachyderm spatial response"; Padding = 10; Owner = Rhino.UI.RhinoEtoApp.MainWindow;
+            Title = "Pachyderm spatial response"; Padding = 10;
             for (int i = 0; i < positions.Length; i++) receiver.Items.Add("Receiver " + (i + 1));
             source.Items.Add("All sources (energy sum)");
             int count = Math.Max(direct?.Length ?? 0, Math.Max(images?.Length ?? 0, rays?.Length ?? 0));

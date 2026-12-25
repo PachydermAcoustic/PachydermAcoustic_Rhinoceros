@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../PachydermAcoustic_Universal/Rhino.props" />
 	<PropertyGroup>
 		<TargetFramework>net7.0</TargetFramework>
 		<LangVersion>11</LangVersion>
@@ -66,20 +67,17 @@
 	</ItemGroup>
 	<ItemGroup>
 		<Reference Include="Eto">
-			<HintPath>..\..\..\..\..\..\Program Files\Rhino 8\System\Eto.dll</HintPath>
+			<HintPath>$(EtoAssemblyPath)</HintPath>
 			<Private>False</Private>
 		</Reference>
 		<Reference Include="Rhino.UI">
-			<HintPath>..\..\..\..\..\..\Program Files\Rhino 8\System\Rhino.UI.dll</HintPath>
+			<HintPath>$(RhinoSystemDirectory)/Rhino.UI.dll</HintPath>
 			<Private>False</Private>
 		</Reference>
 		<Reference Include="RhinoCommon">
-			<HintPath>..\..\..\..\..\..\Program Files\Rhino 8\System\RhinoCommon.dll</HintPath>
+			<HintPath>$(RhinoSystemDirectory)/RhinoCommon.dll</HintPath>
 			<Private>False</Private>
 		</Reference>
-		<!--<Reference Include="CLF_Read">
-			<HintPath>..\PachydermAcoustic_Core\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal\Resources\CLF_Read.dll</HintPath>
-		</Reference>-->
 		<!--<Reference Update="System.Core">
       <RequiredTargetFramework>3.5</RequiredTargetFramework>
     </Reference>
@@ -121,11 +119,10 @@
 
 	</ItemGroup>
 	<ItemGroup>
-		<ProjectReference Include="..\CLF_Read_v2.n7\CLF_Read\CLF_Read.csproj" />
 		<ProjectReference Include="..\Hare\Hare.csproj">
 			<Private>True</Private>
 		</ProjectReference>
-		<ProjectReference Include="..\PachydermAcoustic_Core\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj" />
+		<ProjectReference Include="..\PachydermAcoustic_Universal\Pachyderm_Acoustic_Universal\Pachyderm_Acoustic_Universal.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<!--<PackageReference Include="Microsoft-WindowsAPICodePack-Core" Version="1.1.4" />
@@ -138,7 +135,8 @@
 		<PackageReference Include="System.Buffers" Version="4.6.1" />
 		<PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
 		<PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
-		<PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.0" />
+		<PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.0" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+		<PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.0" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
 	</ItemGroup>
 	<ItemGroup>
 		<None Update="General_Public_License.txt">
@@ -152,8 +150,10 @@ Copy "$(ProjectDir)Resources\libfftw3-3.dll" "$(TargetDir)"</PostBuildEvent>
     <GeneratePackageOnBuild>False</GeneratePackageOnBuild>
   </PropertyGroup>-->
 	<PropertyGroup>
-		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
 	</PropertyGroup>
+  <Import Project="ClfReader.props" />
 </Project>

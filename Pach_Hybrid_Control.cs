@@ -36,7 +36,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using static HDF.PInvoke.H5Z;
 
 namespace Pachyderm_Acoustic
 {
@@ -45,8 +44,11 @@ namespace Pachyderm_Acoustic
         [GuidAttribute("8559be06-21d7-4535-803e-95a9dd3a2898")]
         public class PachHybridControl : Panel, IPanel
         {
-            public PachHybridControl()
+            private readonly Rhino.RhinoDoc panelDocument;
+
+            public PachHybridControl(Rhino.RhinoDoc document)
             {
+                panelDocument = document;
                 this.MenuStrip = new SegmentedButton();
                 this.fileToolStripMenuItem = new MenuSegmentedItem();
                 this.openDataToolStripMenuItem = new ButtonMenuItem();
@@ -60,7 +62,7 @@ namespace Pachyderm_Acoustic
                 DynamicLayout File = new DynamicLayout();
                 File.AddRow(MenuStrip, null);
                 this.MenuStrip.Items.Add(this.fileToolStripMenuItem);
-                this.MenuStrip.Items.Add(new UI.HelpMenu());
+                this.MenuStrip.Items.Add(new UI.HelpMenu(this));
                 fileToolStripMenuItem.Menu = new ContextMenu();
                 this.fileToolStripMenuItem.Menu.Items.Add(openDataToolStripMenuItem);
                 this.fileToolStripMenuItem.Menu.Items.Add(this.saveDataToolStripMenuItem);
@@ -486,7 +488,7 @@ namespace Pachyderm_Acoustic
                 SrcL.DefaultSpacing = new Size(2, 2);
                 Label labelSrc = new Label();
                 labelSrc.Text = "Source";
-                this.SourceList = new SourceListBox();
+                this.SourceList = new SourceListBox(panelDocument);
                 this.SourceList.Update += this.SourceList_MouseUp;
                 SrcL.AddRow(labelSrc);
                 SrcL.AddRow(SourceList);
@@ -656,7 +658,6 @@ namespace Pachyderm_Acoustic
                 this.OpenSignal = new Button();
                 this.Export_Filter = new Button();
                 this.Sample_Freq_Selection = new DropDown();
-                //this.PlayAuralization = new CheckBox();
 
                 this.Save_Channels = new Button();
                 this.Remove_Channel = new Button();
@@ -809,14 +810,15 @@ namespace Pachyderm_Acoustic
                 this.RenderBtn.Text = "Render Auralization";
                 this.RenderBtn.Click += this.RenderBtn_Click;
 
-                //this.PlayAuralization.Text = "Play Rendering";
-                //this.PlayAuralization.Width = 100;
-                //this.PlayAuralization.CheckedChanged += this.PlayAuralization_CheckedChanged;
-                //DynamicLayout RP = new DynamicLayout();
-                //RP.DefaultSpacing = new Size(8, 8);
-                //FE.AddRow(PlayAuralization, RenderBtn);
-                FE.AddRow(null ,RenderBtn);
-                //Aur_Layout.Add(RP);
+                previewButton.Click += PreviewAuralization;
+                var stopButton = new Button { Text = "Stop" };
+                stopButton.Click += (_, _) => previewPlayer.Stop();
+                FE.AddRow(new StackLayout
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    Items = { previewButton, stopButton }
+                }, RenderBtn);
                 Aur_Layout.AddRow(FE);
                 //DynamicScrollable Aur_scroll = new DynamicScrollable();
                 //Aur_scroll.Content = Aur_Layout;
@@ -851,7 +853,7 @@ namespace Pachyderm_Acoustic
                 Eto.Forms.OpenFileDialog ofd = new Eto.Forms.OpenFileDialog();
                 ofd.Filters.Add(new FileFilter("Wave Files", ".wav"));
                 ofd.CurrentFilterIndex = 0;
-                if (ofd.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == DialogResult.Ok)
+                if (ofd.ShowDialog(this) == DialogResult.Ok)
                 {
                     int fs;
                     double[][] ir = Audio.Pach_SP.Wave.ReadtoDouble(ofd.FileName, true, out fs);
@@ -960,7 +962,7 @@ namespace Pachyderm_Acoustic
                     Eto.Forms.SaveFileDialog sf = new Eto.Forms.SaveFileDialog();
                     sf.Filters.Add(new FileFilter("Pachyderm Ray Data file (.pac1)", ".pac1"));
                     sf.CurrentFilterIndex = 0;
-                    if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                    if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                     {
                         SavePath = sf.FileName;
                     }
@@ -1216,7 +1218,7 @@ namespace Pachyderm_Acoustic
                         if (IS != null)
                         {
                             ProgressBox VB = new ProgressBox("Creating IR filters for deterinistic reflections...");
-                            VB.Show();
+                            VB.Show(panelDocument);
                             if (!await CreateImagePressure(IS, Source[s].SWL(), VB))
                             {
                                 CancelCalc();
@@ -1243,7 +1245,7 @@ namespace Pachyderm_Acoustic
                         if (IST != null)
                         {
                             ProgressBox VB = new ProgressBox("Creating IR filters for Deterministic Reflections...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(panelDocument);
                             IS_Data[s].Lookup_Sequences(IST.IS_Sequences());
                             if (!await CreateImagePressure(IS_Data[s], Source[s].SWL(), VB))
                             {
@@ -1263,7 +1265,7 @@ namespace Pachyderm_Acoustic
                         CancellationToken CT = CTS.Token;
                         ConvergenceProgress CP = new ConvergenceProgress(CTS, 44100);
                         SplitRayTracer RT = SplitRayTracer.Create(Source[s], Rec, Flex_Scene, ((double)(CO_TIME.Value / 1000) * PScene.Sound_speed(0)), new int[2] { 0, Rec.Third_Oct ? 23 : 7 }, Specular_Trace.Checked.Value ? int.MaxValue : ISBox.Checked.Value ? (int)Image_Order.Value : 0, Minimum_Convergence.Checked ? -1 : DetailedConvergence.Checked ? 0 : (int)RT_Count.Value, CP);
-                        if (!Spec_Rays.Checked) CP.Show();
+                        if (!Spec_Rays.Checked) CP.Show(panelDocument);
 
                         EventHandler usercancel = (source, args) =>
                                                 {
@@ -1281,7 +1283,7 @@ namespace Pachyderm_Acoustic
                         if (RT != null)
                         {
                             ProgressBox VB = new ProgressBox("Creating Impulse Responses...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(panelDocument);
                             await Task.Run(() => { RT.GetReceiver.Create_Filter(VB); });
                             VB.Close();
                             Receiver[s] = RT.GetReceiver;
@@ -1736,7 +1738,7 @@ namespace Pachyderm_Acoustic
                 {
                     for (int i = 0; i < Direct_Data.Length; i++) Direct_Data[i].Create_Filter();
                     ProgressBox VB = new ProgressBox("Creating IR Filters for Deterministic Reflections...");
-                    VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                    VB.Show(panelDocument);
                     for (int i = 0; i < IS_Data.Length; i++) if (IS_Data[i] != null) IS_Data[i].Create_Filter(Direct_Data[i].SWL, 16384, VB);
                     VB.change_title("Creating Impulse Responses...");
                     for (int i = 0; i < Receiver.Length; i++) Receiver[i].Create_Filter(VB);
@@ -1936,7 +1938,7 @@ namespace Pachyderm_Acoustic
                         return;
                     }
                 }
-                AD.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, this);
+                AD.ShowSemiModal(panelDocument, this);
 
                 switch (AD.Result)
                 {
@@ -2940,7 +2942,7 @@ namespace Pachyderm_Acoustic
                 OF.Filters.Add(new FileDialogFilter("Pachyderm Ray Data file (.pac1)", ".pac1"));
                 OF.Filters.Add(new FileDialogFilter("All", ".*"));
                 OF.CurrentFilterIndex = 0;
-                if (OF.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (OF.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 { 
                     Read_File(OF.FileName);
                     Populate_Sources();
@@ -3013,7 +3015,7 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add(new FileFilter("Text File (*.txt)", ".txt"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     System.IO.StreamWriter SW = new System.IO.StreamWriter(System.IO.File.Open(sf.FileName, System.IO.FileMode.Create));
                     try
@@ -3033,7 +3035,7 @@ namespace Pachyderm_Acoustic
 
                                 double RhoC = Direct_Data[0].Rho_C[Receiver_Choice.SelectedIndex];
                                 ProgressBox VB = new ProgressBox("Creating Impulse Responses...");
-                                VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                                VB.Show(panelDocument);
                                 double[] ETC_BB = IR_Construction.PressureTimeCurve(Direct_Data, IS_Data, Receiver, CutoffTime, SampleRate, r, new List<int>() { s }, false, true, VB);
                                 VB.Close();
                                 for (int oct = 0; oct < 8; oct++)
@@ -3987,140 +3989,112 @@ namespace Pachyderm_Acoustic
                 GetWave.Filters.Add(" Wave Audio (*.wav) |*.wav");
                 if (GetWave.ShowDialog(this) == DialogResult.Ok)
                 {
+                    previewPlayer.Stop();
                     Signal_Status.Text = GetWave.FileName;
-                    RenderBtn.Enabled = false;
+                    previewButton.Enabled = RenderBtn.Enabled = false;
                     try
                     {
-                        int[][] signal = Audio.Pach_SP.Wave.ReadtoInt(Signal_Status.Text, false, out SampleRate, true);
-                        if (SampleRate <= 0 || signal.Length == 0 || signal.Any(channel => channel == null || channel.Length == 0)) throw new System.IO.InvalidDataException("The wave file contains no usable audio samples.");
+                        int[][] signal = Audio.Pach_SP.Wave.ReadtoInt(Signal_Status.Text, false, out int waveRate, true);
+                        if (waveRate <= 0 || signal.Length == 0 || signal.Any(channel => channel == null || channel.Length == 0))
+                            throw new InvalidDataException("The wave file contains no usable audio samples.");
                         DryChannel.MinValue = 1;
                         DryChannel.MaxValue = signal.Length;
-                        RenderBtn.Enabled = true;
+                        DryChannel.Value = 1;
+                        previewButton.Enabled = RenderBtn.Enabled = true;
                     }
                     catch (Exception x)
                     {
-                        SampleRate = 0;
                         Eto.Forms.MessageBox.Show(x.Message);
                     }
                 }
             }
 
-            private List<int> SelectedSources()
-            {
-                List<int> indices = new List<int>();
-                indices = SourceList.SelectedSources();
-                return indices;
-            }
-
-            private void OpenWaveFile(out int Sample_Freq, out double[] SignalETC)
-            {
-                try
-                {
-                    SignalETC = Audio.Pach_SP.Wave.ReadtoDouble(Signal_Status.Text, true, out Sample_Freq)[0];
-                }
-                catch (Exception x)
-                {
-                    Eto.Forms.DialogResult DR = Eto.Forms.MessageBox.Show(x.Message, Eto.Forms.MessageBoxButtons.YesNo);
-                    if (DR == Eto.Forms.DialogResult.No)
-                    {
-                        SignalETC = new double[1] { 0 };
-                        Sample_Freq = 44100;
-                    }
-                    else
-                    {
-                        SignalETC = Audio.Pach_SP.Wave.ReadtoDouble(Signal_Status.Text, true, out Sample_Freq, true)[0];
-                    }
-                }
-            }
+            private List<int> SelectedSources() => SourceList.SelectedSources();
 
             private void Clear_Render()
             {
-                SrcRendered = null;
-                RecRendered = -1;
+                previewPlayer.Stop();
                 Response = null;
-                SFreq_Rendered = -1;
             }
 
-            private bool IsRendered()
-            {
-                List<int> srcs = SourceList.SelectedSources();
+            private readonly Audio.AudioPlayer previewPlayer = new();
+            private readonly Button previewButton = new() { Text = "Preview", Enabled = false };
 
-                if (Receiver_Choice.SelectedIndex != RecRendered) return false;
-                if ((Response == null) || (Response[0] == null)) return false;
-                if (SrcRendered == null || SrcRendered.Length != srcs.Count) return false;
-                for (int i = 0; i < srcs.Count; i++)
+            private void PreviewAuralization(object sender, EventArgs e)
+            {
+                previewPlayer.Stop();
+                try
                 {
-                    if (SrcRendered[i] != srcs[i]) return false;
+                    if (Response?.Length > 2)
+                    {
+                        MessageBox.Show(this, "Select mono or binaural output to preview. Multichannel renders can be exported.");
+                        return;
+                    }
+                    float[][] signal = RenderAuralization(out int rate);
+                    if (signal == null) return;
+                    if (signal.Any(channel => channel.Any(sample => Math.Abs(sample) > 1)))
+                    {
+                        MessageBox.Show(this, "The preview would clip. Adjust the auralization gain and try again.");
+                        return;
+                    }
+                    previewPlayer.Play(signal, rate);
                 }
-                return true;
+                catch (Exception error)
+                {
+                    MessageBox.Show(this, error.Message, "Auralization preview", MessageBoxType.Error);
+                }
             }
 
-            private void RenderBtn_Click(object sender, System.EventArgs e)
+            private float[][] RenderAuralization(out int sampleRate)
             {
+                sampleRate = 0;
                 if (Response == null || Response.Length == 0)
                 {
                     Rhino.RhinoApp.WriteLine("No impulse response found to render...");
-                    return;
+                    return null;
                 }
 
-                int SamplesPerSec;
-                double[] SignalBuffer;
-                OpenWaveFile(out SamplesPerSec, out SignalBuffer);
-
-                float maxvalue = 0;
-                //Normalize input signal...
-                for (int j = 0; j < SignalBuffer.Length; j++) maxvalue = (float)Math.Max(maxvalue, Math.Abs(SignalBuffer[j]));
-                for (int j = 0; j < SignalBuffer.Length; j++) SignalBuffer[j] /= maxvalue;
-                //Convert pressure response to a 24-bit dynamic range:
-
-                double[][] Render_Response = RenderFilter(SamplesPerSec);
-
-                float[][] NewSignal = new float[(int)Render_Response.Length][];
-                for (int i = 0; i < Render_Response.Length; i++)
+                // ReadtoDouble already normalizes the selected dry signal and handles silence.
+                double[][] channels = Audio.Pach_SP.Wave.ReadtoDouble(Signal_Status.Text, true, out sampleRate);
+                int selectedChannel = (int)DryChannel.Value - 1;
+                if (selectedChannel < 0 || selectedChannel >= channels.Length || channels[selectedChannel].Length == 0)
+                    throw new InvalidDataException("Select a valid channel in the dry signal.");
+                double[] drySignal = channels[selectedChannel];
+                double[][] response = RenderFilter(sampleRate);
+                if (response.Length == 0 || response.Any(channel => channel == null))
                 {
-                    NewSignal[i] = Pachyderm_Acoustic.Audio.Pach_SP.FFT_Convolution(SignalBuffer, Render_Response[i], 0);
-                    for (int j = 0; j < NewSignal[i].Length; j++) NewSignal[i][j] *= (float)(Math.Pow(10, 94 / 20) / Math.Pow(10, ((double)Normalization_Choice.Value) / 20));
+                    MessageBox.Show(this, "Select a valid impulse response before rendering.");
+                    return null;
                 }
 
-                List<int> srcs = SourceList.SelectedSources();
-
-                SrcRendered = new int[srcs.Count];
-                for (int j = 0; j < srcs.Count; j++)
+                float[][] result = new float[response.Length][];
+                float gain = (float)(Math.Pow(10, 94 / 20) / Math.Pow(10, (double)Normalization_Choice.Value / 20));
+                for (int i = 0; i < result.Length; i++)
                 {
-                    SrcRendered[j] = srcs[j];
+                    result[i] = Audio.Pach_SP.FFT_Convolution(drySignal, response[i], 0);
+                    for (int j = 0; j < result[i].Length; j++) result[i][j] *= gain;
                 }
-                RecRendered = Receiver_Choice.SelectedIndex;
-                SFreq_Rendered = SamplesPerSec;
-
-                Eto.Forms.SaveFileDialog SaveWave = new Eto.Forms.SaveFileDialog();
-                if (NewSignal.Length < 4)
-                {
-                    SaveWave.Filters.Add(" Wave Audio (*.wav) |*.wav");
-                }
-                else
-                {
-                    SaveWave.Filters.Add("Extended Wave Audio (*.wavex) |*.wavex");
-                }
-
-                if (SaveWave.ShowDialog(this) == DialogResult.Ok)
-                {
-                    if (Response == null || Response.Length == 0)
-                    {
-                        Rhino.RhinoApp.WriteLine("No impulse response found to render...");
-                        return;
-                    }
-
-                    if (!Audio.Pach_SP.Wave.Write(NewSignal, SamplesPerSec, SaveWave.FileName)) MessageBox.Show("Your output file has clipped. Adjust the Gain (Max dB) of the auralization.");
-
-                    //if (PlayAuralization.Checked.Value)
-                    //{
-                    //    Player = new System.Media.SoundPlayer(SaveWave.FileName);
-                    //    Player.Play();
-                    //}
-                }
+                return result;
             }
 
-            ///System.Media.SoundPlayer Player =  new System.Media.SoundPlayer();
+            private void RenderBtn_Click(object sender, EventArgs e)
+            {
+                try
+                {
+                    var signal = RenderAuralization(out int rate);
+                    if (signal == null) return;
+
+                    using var save = new Eto.Forms.SaveFileDialog();
+                    save.Filters.Add(signal.Length < 4 ? " Wave Audio (*.wav) |*.wav" : "Extended Wave Audio (*.wavex) |*.wavex");
+                    if (save.ShowDialog(this) != DialogResult.Ok) return;
+                    if (!Audio.Pach_SP.Wave.Write(signal, rate, save.FileName))
+                        MessageBox.Show(this, "Your output file has clipped. Adjust the Gain (Max dB) of the auralization.");
+                }
+                catch (Exception error)
+                {
+                    MessageBox.Show(this, error.Message, "Render auralization", MessageBoxType.Error);
+                }
+            }
 
             private void ExportFilter(object sender, EventArgs e)
             {
@@ -4178,17 +4152,6 @@ namespace Pachyderm_Acoustic
                 }
             }
 
-            /// <summary>
-            /// Defunct, until .Net Core includes better support for audio...
-            /// </summary>
-            /// <param name="sender"></param>
-            /// <param name="e"></param>
-            private void PlayAuralization_CheckedChanged(object sender, EventArgs e)
-            {
-                //if (PlayAuralization.Checked.Value) Player.Play();
-                //else Player.Stop();
-            }
-
             private bool SelectHrtf()
             {
                 HrtfCompensationOptions seed = new HrtfCompensationOptions();
@@ -4205,7 +4168,7 @@ namespace Pachyderm_Acoustic
                 }
 
                 var dlg = new Pachyderm_Acoustic.UI.PachHrtfDialog(null, seed);
-                bool ok = dlg.ShowModal(Rhino.UI.RhinoEtoApp.MainWindow);
+                bool ok = dlg.ShowModal(this);
                 if (!ok || dlg.ResultData == null) return false;
 
                 hrtf = dlg.ResultData.Hrtf;
@@ -4369,6 +4332,7 @@ namespace Pachyderm_Acoustic
 
             protected override void Dispose(bool disposing)
             {
+                if (disposing) previewPlayer.Dispose();
                 base.Dispose(disposing);
             }
 
@@ -4388,9 +4352,8 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add( new FileFilter("Pachyderm Ray Data file (*.pac1)", ".pac1"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok) FileIO.Write_Pac1(sf.FileName, Direct_Data, IS_Data, Receiver);
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok) FileIO.Write_Pac1(sf.FileName, Direct_Data, IS_Data, Receiver);
 
-                //if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
                 //{
                 //    System.IO.BinaryWriter sw = new System.IO.BinaryWriter(System.IO.File.Open(sf.FileName, System.IO.FileMode.Create));
                 //    //1. Date & Time
@@ -4453,7 +4416,7 @@ namespace Pachyderm_Acoustic
             private void Read_File(string path)
             {
                 ProgressBox VB = new ProgressBox("Calculating Pressure/Filter Responses");
-                VB.Show();
+                VB.Show(panelDocument);
                 try
                 {
                     Direct_Sound[] direct = null;
@@ -4522,7 +4485,7 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add(new FileFilter("Text File (*.txt)", ".txt"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     System.IO.StreamWriter SW;
 
@@ -4612,7 +4575,7 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add(new FileFilter("Text File (*.txt)", ".txt"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     System.IO.StreamWriter SW;
 
@@ -4649,7 +4612,7 @@ namespace Pachyderm_Acoustic
                         for (int r = 0; r < Recs.Length; r++)
                         {
                             ProgressBox VB = new ProgressBox("Creating Impulse Responses...");
-                            VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                            VB.Show(panelDocument);
                             double[] PTC = IR_Construction.PressureTimeCurve(Direct_Data, IS_Data, Receiver, CutoffTime, SampleRate, r, new System.Collections.Generic.List<int>(1) { s }, false, true, VB);
                             VB.Close();
                             double[] lateralPTC = IR_Construction.PTC_Fig8_3Axis(Direct_Data, IS_Data, Receiver, CutoffTime, SampleRate, r, new List<int> { s }, false, (double)Alt_Choice.Value, (double)Azi_Choice.Value, true, true)[1];
@@ -4736,7 +4699,7 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add(new FileFilter("Text File (*.txt)", ".txt"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     try
                     {
@@ -4785,7 +4748,7 @@ namespace Pachyderm_Acoustic
                     {
                         ReceiverLine += r.ToString() + ";";
                         ProgressBox VB = new ProgressBox("Creating Impulse Responses...");
-                        VB.Show(Rhino.RhinoDoc.ActiveDoc);
+                        VB.Show(panelDocument);
                         double[] PTC = IR_Construction.PressureTimeCurve(Direct_Data, IS_Data, Receiver, CutoffTime, SampleRate, r, new System.Collections.Generic.List<int>(1) { s }, false, true, VB);
                         VB.Close();
                         for (int oct = 0; oct < 8; oct++)
@@ -4811,7 +4774,7 @@ namespace Pachyderm_Acoustic
                 sf.Filters.Add(new FileFilter("Text file for use with Excel(*.txt)", ".txt"));
                 sf.CurrentFilterIndex = 0;
 
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     try
                     {
@@ -4977,6 +4940,7 @@ namespace Pachyderm_Acoustic
 
             public void PanelClosing(uint documentSerialNumber, bool onCloseDocument)
             {
+                previewPlayer.Stop();
                 ParameterResults?.CloseWindows();
                 // Called when the document or panel container is closed/destroyed
             }
@@ -5097,7 +5061,6 @@ namespace Pachyderm_Acoustic
             internal Button Export_Filter;
             private DropDown Sample_Freq_Selection;
             internal NumericStepper Normalization_Choice;
-            //private CheckBox PlayAuralization;
             internal Button RenderBtn;
             internal DropDown DistributionType;
 
@@ -5108,10 +5071,7 @@ namespace Pachyderm_Acoustic
 
             AuralisationConduit A;
 
-            int[] SrcRendered;
-            int RecRendered;
             double[][] Response;
-            int SFreq_Rendered;
 
 
         }

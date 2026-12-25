@@ -59,25 +59,6 @@ namespace Pachyderm_Acoustic
                 
             protected override LoadReturnCode OnLoad(ref string errorMessage)            
             {
-                //the following should always be the case, but just to be paranoid 
-                //Pach_Splash splash = new Pach_Splash();
-
-                ////splash.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, RhinoEtoApp.MainWindow);
-                //splash.Closed += (sender, e) =>
-                //{
-                //    if (splash.pmode == 0)
-                //    {
-                //        splash.pmode++;
-                //        splash.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, RhinoEtoApp.MainWindow);
-                //    }
-                //    else
-                //        return;
-                //};
-
-                //Rhino.UI.Panels.RegisterPanel(this, typeof(UI.Pach_Splash), "PachyDerm Splash", Properties.Resources.PIcon1);
-                //Rhino.UI.Panels.OpenPanel(new Guid("E022769F-AAF6-45BA-9EB6-CF0391E0B239"));
-
-
                 //Register the UserControl "Panels"
                 Rhino.UI.Panels.RegisterPanel(this, typeof(UI.PachTDNumericControl), "PachyDerm TimeDomain Models", Properties.Resources.PIcon1);
                 Rhino.UI.Panels.RegisterPanel(this, typeof(UI.PachHybridControl), "Pachyderm Hybrid Models", Properties.Resources.PIcon1);
@@ -89,14 +70,13 @@ namespace Pachyderm_Acoustic
 
                 Rhino.RhinoApp.Initialized += (sender, e) =>
                 {
-                    PachSplash splash = new PachSplash(0);
-                    PachSplash splash2 = new PachSplash(1);
-                    splash2.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, RhinoEtoApp.MainWindow);
-                    //System.Threading.Thread.Sleep(3000);
-                    //splash.Close();
-                    splash.ShowSemiModal(Rhino.RhinoDoc.ActiveDoc, RhinoEtoApp.MainWindow);
-                    //await System.Threading.Tasks.Task.Delay(5000);
-                    //System.Threading.Thread.Sleep(3000);
+                    // Startup has no command document. Keep both dialogs on the same window.
+                    var document = Rhino.RhinoDoc.ActiveDoc;
+                    if (document == null || document.IsHeadless) return;
+                    var parent = RhinoEtoApp.MainWindowForDocument(document);
+                    if (parent == null) return;
+                    new PachSplash(1).ShowSemiModal(document, parent);
+                    if (document.IsAvailable) new PachSplash(0).ShowSemiModal(document, parent);
                 };
 
                 return LoadReturnCode.Success;

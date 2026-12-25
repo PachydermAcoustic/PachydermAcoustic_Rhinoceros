@@ -6,6 +6,7 @@ using Eto.Drawing;
 using Eto.Forms;
 using Pachyderm_Acoustic.Environment;
 using Rhino;
+using Rhino.UI;
 using Rhino.Commands;
 using Rhino.DocObjects;
 using Rhino.Geometry;
@@ -21,12 +22,13 @@ namespace Pachyderm_Acoustic.UI
     [System.Runtime.InteropServices.Guid("73639507-B99F-4F94-8873-B7380B22F532")]
     public class PachLineArraySourceCommand : Rhino.Commands.Command
     {
-        private static Pach_LineArrayBuilder Builder;
+        private readonly Dictionary<uint, Pach_LineArrayBuilder> builders = new Dictionary<uint, Pach_LineArrayBuilder>();
         public override string EnglishName { get { return "Insert_Line_Array_Source"; } }
 
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {
-            if (Builder != null) { Builder.BringToFront(); return Result.Success; }
+            var serial = doc.RuntimeSerialNumber;
+            if (builders.TryGetValue(serial, out var existing)) { existing.BringToFront(); return Result.Success; }
             ObjRef[] selected;
             Result result = RhinoGet.GetMultipleObjects("Select speaker sources to use as line-array module templates", false, ObjectType.Point, out selected);
             if (result != Result.Success) return result;
@@ -53,10 +55,10 @@ namespace Pachyderm_Acoustic.UI
             if (!forward.Unitize()) return Result.Cancel;
             Vector3d up = Vector3d.ZAxis - forward * (forward * Vector3d.ZAxis);
             if (!up.Unitize()) { RhinoApp.WriteLine("Choose a direction that is not vertical."); return Result.Cancel; }
-            Builder = new Pach_LineArrayBuilder(doc, ids, top, forward, up);
-            Builder.Owner = Rhino.UI.RhinoEtoApp.MainWindow;
-            Builder.Closed += (s, e) => Builder = null;
-            Builder.Show();
+            var builder = new Pach_LineArrayBuilder(doc, ids, top, forward, up);
+            builder.Closed += (s, e) => builders.Remove(serial);
+            builder.Show(doc);
+            builders[serial] = builder;
             return Result.Success;
         }
     }
@@ -529,7 +531,7 @@ namespace Pachyderm_Acoustic.UI
             Close();
             Doc.Views.Redraw();
             RhinoApp.WriteLine("Created line array {0} with {1} cabinets.", label, elements.Count);
-            new Pach_ArrayControl(elements).Show();
+            new Pach_ArrayControl(elements).Show(Doc);
         }
     }
 

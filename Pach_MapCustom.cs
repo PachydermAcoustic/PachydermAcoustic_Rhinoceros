@@ -175,7 +175,7 @@ namespace Pachyderm_Acoustic
                 Eto.Forms.SaveFileDialog sf = new Eto.Forms.SaveFileDialog();
                 sf.CurrentFilter = ".pccm";
                 sf.Filters.Add("Pachyderm Custom Map file (*.pccm)|*.pccm|" + "All Files|");
-                if (sf.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) == Eto.Forms.DialogResult.Ok)
+                if (sf.ShowDialog(this) == Eto.Forms.DialogResult.Ok)
                 {
                     System.IO.BinaryWriter sw = new System.IO.BinaryWriter(System.IO.File.Open(sf.FileName, System.IO.FileMode.Create));
                     //1. Date & Time (String)

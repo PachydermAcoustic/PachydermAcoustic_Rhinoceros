@@ -27,7 +27,6 @@ namespace Pachyderm_Acoustic
 {
     public partial class Pach_Properties_Panel : Eto.Forms.Panel
     {
-        string SettingsPath;
 
         private RadioButton TskHigh;
         private RadioButton TskAbove;
@@ -195,11 +194,6 @@ namespace Pachyderm_Acoustic
             //Thread_Spec.MaxValue = System.Environment.ProcessorCount;
             //Thread_Spec.Value = System.Environment.ProcessorCount;
 
-            SettingsPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData) + "\\Pachyderm";
-            if (!System.IO.Directory.Exists(SettingsPath)) System.IO.Directory.CreateDirectory(SettingsPath);
-
-            SettingsPath += "\\Pach_Settings.pset";
-
             Pach_Properties pachset = Pach_Properties.Instance;
 
             //2. Geometry System(int)
@@ -252,35 +246,14 @@ namespace Pachyderm_Acoustic
             TgtPolys.Value = pachset.Max_Polys_Per_Node;
             //8. Material Library Path
             Library_Path.Text = pachset.Lib_Path;
-
-            if (!File.Exists(Path.Combine(Library_Path.Text, "Pach_Materials_Library.txt"))) Library_Path.Text = SettingsPath;
-
-            if (!File.Exists(Path.Combine(Library_Path.Text, "Wall_Assemblies_EC.csv")))
+            string sourceDirectory = Path.Combine(Path.GetDirectoryName(typeof(Pach_Properties_Panel).Assembly.Location), "misc");
+            foreach (string fileName in new[] { "Wall_Assemblies_EC.csv", "Acoustic_Materials_and_ECCs.csv",
+                                              "Pach_Materials_Library.txt", "Pach_Isolation_Library.txt" })
             {
-                string sourceFilePath = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.Load("Pachyderm_Acoustic").Location), "misc", "Wall_Assemblies_EC.csv");
-                string destinationFilePath = Path.Combine(Path.GetDirectoryName(SettingsPath), "Wall_Assemblies_EC.csv");
-                File.Copy(sourceFilePath, destinationFilePath);
-            }
-
-            if (!File.Exists(Path.Combine(Library_Path.Text, "Acoustic_Materials_and_ECCs.csv")))
-            {
-                string sourceFilePath = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.Load("Pachyderm_Acoustic").Location), "misc", "Acoustic_Materials_and_ECCs.csv");
-                string destinationFilePath = Path.Combine(Path.GetDirectoryName(SettingsPath), "Acoustic_Materials_and_ECCs.csv");
-                File.Copy(sourceFilePath, destinationFilePath);
-            }
-
-            if (!File.Exists(Path.Combine(Library_Path.Text, "Pach_Materials_Library.txt")))
-            {
-                string sourceFilePath = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.Load("Pachyderm_Acoustic").Location), "misc", "Pach_Materials_Library.txt");
-                string destinationFilePath = Path.Combine(Path.GetDirectoryName(SettingsPath), "Pach_Materials_Library.txt");
-                File.Copy(sourceFilePath, destinationFilePath);
-            }
-
-            if (!File.Exists(Path.Combine(Library_Path.Text, "Pach_Isolation_Library.txt")))
-            {
-                string sourceFilePath = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.Load("Pachyderm_Acoustic").Location), "misc", "Pach_Isolation_Library.txt");
-                string destinationFilePath = Path.Combine(Path.GetDirectoryName(SettingsPath), "Pach_Isolation_Library.txt");
-                File.Copy(sourceFilePath, destinationFilePath);
+                string destination = Path.Combine(Pach_Properties.DefaultLibraryDirectory, fileName);
+                string source = Path.Combine(sourceDirectory, fileName);
+                if (!File.Exists(destination) && File.Exists(source))
+                    File.Copy(source, destination);
             }
 
             //9. Save Results after simulation?
@@ -303,7 +276,7 @@ namespace Pachyderm_Acoustic
         {
             Eto.Forms.SelectFolderDialog FBD = new Eto.Forms.SelectFolderDialog();
 
-            if (FBD.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) != Eto.Forms.DialogResult.Ok) return;
+            if (FBD.ShowDialog(this) != Eto.Forms.DialogResult.Ok) return;
             Library_Path.Text = FBD.Directory;
             Pach_Properties.Instance.Lib_Path = Library_Path.Text;
         }

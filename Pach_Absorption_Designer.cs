@@ -29,7 +29,6 @@ using System.Security.Cryptography;
 using System.Linq;
 using ScottPlot;
 using System.Runtime.CompilerServices;
-using HDF.PInvoke;
 using MathNet.Numerics.LinearAlgebra;
 using MathNet.Numerics.LinearAlgebra.Solvers;
 using MathNet.Numerics.Optimization;

@@ -56,12 +56,12 @@ namespace Pachyderm_Acoustic.UI
                         dialog.Filters.Add(new FileFilter("H.264 MP4", ".mp4"));
                         dialog.Filters.Add(new FileFilter("VP9 WebM", ".webm"));
                         dialog.CurrentFilterIndex = 0;
-                        if (dialog.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) != DialogResult.Ok) return;
+                        if (dialog.ShowDialog(Button) != DialogResult.Ok) return;
 
                         string extension = dialog.CurrentFilterIndex == 1 ? ".webm" : ".mp4";
                         outputPath = Path.ChangeExtension(dialog.FileName, extension);
                         replaceExistingMovie = File.Exists(outputPath);
-                        if (replaceExistingMovie && MessageBox.Show(
+                        if (replaceExistingMovie && MessageBox.Show(Button,
                             "Replace the existing movie when encoding succeeds?", "Record movie",
                             MessageBoxButtons.YesNo) != DialogResult.Yes) return;
 
@@ -89,7 +89,7 @@ namespace Pachyderm_Acoustic.UI
                                 error is UnauthorizedAccessException || error is PlatformNotSupportedException)
                             {
                                 if (disposed) return;
-                                MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow,
+                                MessageBox.Show(Button,
                                     error.Message + "\nMovie recording requires FFmpeg. Select an existing copy to continue.",
                                     "Record Movie");
                             }
@@ -101,7 +101,7 @@ namespace Pachyderm_Acoustic.UI
                             {
                                 if (Path.HasExtension(executable))
                                     locate.Filters.Add(new FileFilter("FFmpeg executable", Path.GetExtension(executable)));
-                                if (locate.ShowDialog(Rhino.UI.RhinoEtoApp.MainWindow) != DialogResult.Ok) return;
+                                if (locate.ShowDialog(Button) != DialogResult.Ok) return;
                                 binaryFolder = Path.GetDirectoryName(locate.FileName);
                                 executable = Path.GetFileName(locate.FileName);
                                 if (executable != "ffmpeg.exe" && executable != "ffmpeg")
@@ -142,7 +142,7 @@ namespace Pachyderm_Acoustic.UI
                 }
                 catch (Exception error)
                 {
-                    MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow,
+                    MessageBox.Show(Button,
                         "Could not start movie recording.\n" + error.Message, "Record Movie");
                 }
                 finally
@@ -169,20 +169,20 @@ namespace Pachyderm_Acoustic.UI
             {
                 if (count == 0)
                 {
-                    MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow, "No movie frames were captured.", "Record Movie");
+                    MessageBox.Show(Button, "No movie frames were captured.", "Record Movie");
                     return;
                 }
 
                 await Task.Run(() => EncodeAsync(directoryToEncode, destination, fps, count, replaceExisting, binaryFolder));
                 completed = true;
                 RhinoApp.WriteLine("Movie saved to " + destination);
-                if (!disposed) MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow, "Movie saved to\n" + destination, "Record Movie");
+                if (!disposed) MessageBox.Show(Button, "Movie saved to\n" + destination, "Record Movie");
             }
             catch (Exception error)
             {
                 string message = "Movie export failed.\n" + error.Message + "\nCaptured frames were kept in\n" + directoryToEncode;
                 RhinoApp.WriteLine(message);
-                if (!disposed) MessageBox.Show(Rhino.UI.RhinoEtoApp.MainWindow, message, "Record Movie");
+                if (!disposed) MessageBox.Show(Button, message, "Record Movie");
             }
             finally
             {
